@@ -1,4 +1,4 @@
-import { ChatWidget } from './features/components/ChatWidget';
+import { ChatWidget } from './features/chat-widget';
 
 function App() {
   return (

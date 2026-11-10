@@ -4,6 +4,7 @@ interface ChatMenuProps {
   isOpen: boolean;
   onClose: () => void;
   onOpenEmailModal: () => void;
+  onExportTxt: () => void;
   onToggleSound: () => void;
   soundOn: boolean;
   hasUserMessages: boolean;
@@ -13,6 +14,7 @@ export const ChatMenu: React.FC<ChatMenuProps> = ({
   isOpen,
   onClose,
   onOpenEmailModal,
+  onExportTxt,
   onToggleSound,
   soundOn,
   hasUserMessages
@@ -54,6 +56,19 @@ export const ChatMenu: React.FC<ChatMenuProps> = ({
         }}
       >
         Email transcript
+      </button>
+
+      <button
+        type="button"
+        role="menuitem"
+        disabled={!hasUserMessages}
+        title={hasUserMessages ? '' : 'Send a message first'}
+        onClick={() => {
+          onClose();
+          onExportTxt();
+        }}
+      >
+        Export chat
       </button>
 
       <button

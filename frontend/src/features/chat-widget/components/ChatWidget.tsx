@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import type { ChatMessage, ChatSession } from '../types/chat';
 import { useChat } from '../hooks/useChat';
 import { useAudio } from '../hooks/useAudio';
 import { LaunchButton } from './LaunchButton';
@@ -9,8 +10,8 @@ import { MessageList } from './MessageList';
 import { MessageInput } from './MessageInput';
 import { EmailModal } from './EmailModal';
 import { DEFAULT_CONFIG } from '../types/chat';
-import { formatTime } from '../utils/formatters';
-import '../../styles/chat-widget.css';
+import { generateTranscriptText, exportChatAsTxt } from '../utils/formatters';
+import '../../../styles/chat-widget.css';
 
 export const ChatWidget: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
@@ -91,14 +92,23 @@ export const ChatWidget: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, isEmailModalOpen, isMenuOpen, isSessionsOpen, handleClose]);
 
-  const hasUserMessages = messages.some(m => m.role === 'user');
+  const hasUserMessages = messages.some((m: ChatMessage) => m.role === 'user');
 
-  const transcriptText = messages
-    .map(
-      m =>
-        `[${formatTime(m.t)}] ${m.role === 'user' ? 'You' : 'Assistant'}: ${m.text}`
-    )
-    .join('\n');
+  const activeSession = sessions.find((s: ChatSession) => s.id === activeSessionId);
+
+  // Export chat as .txt
+  const handleExportTxt = useCallback(() => {
+    const sessionTitle = activeSession?.title || 'Chat';
+    const textContent = generateTranscriptText(messages, sessionTitle);
+    const sanitizedTitle = sessionTitle
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'chat';
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const filename = `${sanitizedTitle}-${dateStr}.txt`;
+    exportChatAsTxt(textContent, filename);
+  }, [messages, activeSession]);
+
 
   return (
     <div className="cw" id="cw">
@@ -128,6 +138,7 @@ export const ChatWidget: React.FC = () => {
           hasUserMessages={hasUserMessages}
           onClose={() => setIsMenuOpen(false)}
           onOpenEmailModal={() => setIsEmailModalOpen(true)}
+          onExportTxt={handleExportTxt}
           onToggleSound={toggleSound}
         />
 
@@ -166,7 +177,8 @@ export const ChatWidget: React.FC = () => {
         <EmailModal
           isOpen={isEmailModalOpen}
           onClose={() => setIsEmailModalOpen(false)}
-          transcriptText={transcriptText}
+          messages={messages}
+          sessionTitle={activeSession?.title}
         />
       </section>
     </div>
