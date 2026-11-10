@@ -114,6 +114,7 @@ node_modules/
 .eslintcache
 *.tsbuildinfo
 frontend/coverage/
+frontend/.env
 
 # Build outputs
 dist/
