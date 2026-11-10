@@ -86,12 +86,16 @@ backend/env/
 backend/env.bak/
 backend/ENV/
 
+backend/.env
+
 # chromadb
 backend/chroma_db/*
 
 
 backend/.pytest_cache
 backend/.rag_hotel_id
+
+
 
 # Testing, coverage & linting caches
 .pytest_cache/
