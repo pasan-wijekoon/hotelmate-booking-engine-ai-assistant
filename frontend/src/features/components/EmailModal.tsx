@@ -1,21 +1,27 @@
 import React, { useState } from 'react';
-import { sendMockTranscript } from '../service/mockChatService';
+import type { ChatMessage } from '../types/chat';
+import { sendChatTranscriptApi } from '../service/transcriptApiService';
 
 interface EmailModalProps {
   isOpen: boolean;
   onClose: () => void;
-  transcriptText: string;
+  messages: ChatMessage[];
+  sessionTitle?: string;
+  hotelName?: string;
 }
 
 export const EmailModal: React.FC<EmailModalProps> = ({
   isOpen,
   onClose,
-  transcriptText
+  messages,
+  sessionTitle,
+  hotelName
 }) => {
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [isDone, setIsDone] = useState(false);
+  const [viewUrl, setViewUrl] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
@@ -31,10 +37,17 @@ export const EmailModal: React.FC<EmailModalProps> = ({
     setIsSending(true);
 
     try {
-      await sendMockTranscript(trimmed, transcriptText);
+      const response = await sendChatTranscriptApi(
+        trimmed,
+        messages,
+        sessionTitle || 'HotelMate Chat',
+        hotelName || 'HotelMate'
+      );
+      setViewUrl(response.view_url || null);
       setIsDone(true);
-    } catch {
-      setError("We couldn't send the transcript. Please try again.");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "We couldn't send the transcript. Please try again.";
+      setError(msg);
     } finally {
       setIsSending(false);
     }
@@ -45,6 +58,7 @@ export const EmailModal: React.FC<EmailModalProps> = ({
     setError('');
     setIsDone(false);
     setIsSending(false);
+    setViewUrl(null);
     onClose();
   };
 
@@ -66,9 +80,23 @@ export const EmailModal: React.FC<EmailModalProps> = ({
         <h2 id="hmMT">{isDone ? 'Transcript sent' : 'Email this chat'}</h2>
         <p id="hmMP">
           {isDone
-            ? `We sent this conversation to ${email}. Check your spam folder if it doesn't arrive.`
-            : "We'll send this conversation to the address below. Your email isn't saved in the chat."}
+            ? `We sent this conversation to ${email}. Check your inbox or spam folder.`
+            : "We'll send this conversation to the address below with a link to view or download the transcript."}
         </p>
+
+        {isDone && viewUrl && (
+          <div style={{ margin: '12px 0', fontSize: '13px' }}>
+            <span>Online transcript link: </span>
+            <a
+              href={viewUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: 'var(--color-primary, #2563eb)', textDecoration: 'underline', wordBreak: 'break-all' }}
+            >
+              View saved transcript
+            </a>
+          </div>
+        )}
 
         {!isDone && (
           <>
@@ -81,11 +109,14 @@ export const EmailModal: React.FC<EmailModalProps> = ({
               value={email}
               aria-invalid={!!error}
               autoFocus
+              disabled={isSending}
               onChange={e => setEmail(e.target.value)}
             />
-            <p className="cw-err" role="alert">
-              {error}
-            </p>
+            {error && (
+              <p className="cw-err" role="alert">
+                {error}
+              </p>
+            )}
           </>
         )}
 
@@ -99,7 +130,7 @@ export const EmailModal: React.FC<EmailModalProps> = ({
               className="cw-solid"
               disabled={isSending}
             >
-              {isSending ? 'Sending' : 'Send transcript'}
+              {isSending ? 'Sending...' : 'Send transcript'}
             </button>
           )}
         </div>

@@ -9,7 +9,7 @@ import { MessageList } from './MessageList';
 import { MessageInput } from './MessageInput';
 import { EmailModal } from './EmailModal';
 import { DEFAULT_CONFIG } from '../types/chat';
-import { formatTime, generateTranscriptText, exportChatAsTxt } from '../utils/formatters';
+import { generateTranscriptText, exportChatAsTxt } from '../utils/formatters';
 import '../../styles/chat-widget.css';
 
 export const ChatWidget: React.FC = () => {
@@ -104,16 +104,10 @@ export const ChatWidget: React.FC = () => {
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '') || 'chat';
     const dateStr = new Date().toISOString().slice(0, 10);
-    const filename = `hotelmate-${sanitizedTitle}-${dateStr}.txt`;
+    const filename = `${sanitizedTitle}-${dateStr}.txt`;
     exportChatAsTxt(textContent, filename);
   }, [messages, activeSession]);
 
-  const transcriptText = messages
-    .map(
-      m =>
-        `[${formatTime(m.t)}] ${m.role === 'user' ? 'You' : 'Assistant'}: ${m.text}`
-    )
-    .join('\n');
 
   return (
     <div className="cw" id="cw">
@@ -182,7 +176,8 @@ export const ChatWidget: React.FC = () => {
         <EmailModal
           isOpen={isEmailModalOpen}
           onClose={() => setIsEmailModalOpen(false)}
-          transcriptText={transcriptText}
+          messages={messages}
+          sessionTitle={activeSession?.title}
         />
       </section>
     </div>
