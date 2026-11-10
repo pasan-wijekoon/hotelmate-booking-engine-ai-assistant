@@ -1,0 +1,122 @@
+# =============================================================================
+# Operating system
+# =============================================================================
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+[Dd]esktop.ini
+*.stackdump
+
+# =============================================================================
+# Editors & IDEs
+# =============================================================================
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+*.sublime-project
+*.sublime-workspace
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+*~
+
+# =============================================================================
+# Environment & secrets (example files stay tracked)
+# =============================================================================
+.env
+.env.*
+*.env
+!.env.example
+*.pem
+*.key
+*.cert
+
+# =============================================================================
+# Logs
+# =============================================================================
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# =============================================================================
+# Python / Backend
+# =============================================================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Packaging & build artifacts
+backend/build/
+backend/develop-eggs/
+backend/downloads/
+backend/eggs/
+backend/.eggs/
+backend/lib/
+backend/lib64/
+backend/parts/
+backend/sdist/
+backend/var/
+backend/wheels/
+backend/share/python-wheels/
+backend/.installed.cfg
+backend/MANIFEST
+*.egg
+*.egg-info/
+
+# Virtual environments
+backend/.venv/
+backend/venv/
+backend/venv.bak/
+backend/env/
+backend/env.bak/
+backend/ENV/
+
+# chromadb
+backend/chroma_db/*
+
+
+backend/.pytest_cache
+backend/.rag_hotel_id
+
+# Testing, coverage & linting caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.tox/
+.cache
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+nosetests.xml
+*.cover
+
+# =============================================================================
+# Frontend
+# =============================================================================
+node_modules/
+.eslintcache
+*.tsbuildinfo
+frontend/coverage/
+
+# Build outputs
+dist/
+dist-ssr/
+frontend/build/
+.vite/s

@@ -1,0 +1,109 @@
+import React, { useState } from 'react';
+import { sendMockTranscript } from '../service/mockChatService';
+
+interface EmailModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  transcriptText: string;
+}
+
+export const EmailModal: React.FC<EmailModalProps> = ({
+  isOpen,
+  onClose,
+  transcriptText
+}) => {
+  const [email, setEmail] = useState('');
+  const [error, setError] = useState('');
+  const [isSending, setIsSending] = useState(false);
+  const [isDone, setIsDone] = useState(false);
+
+  if (!isOpen) return null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setError('Enter a valid email address, like name@example.com.');
+      return;
+    }
+
+    setError('');
+    setIsSending(true);
+
+    try {
+      await sendMockTranscript(trimmed, transcriptText);
+      setIsDone(true);
+    } catch {
+      setError("We couldn't send the transcript. Please try again.");
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  const handleResetAndClose = () => {
+    setEmail('');
+    setError('');
+    setIsDone(false);
+    setIsSending(false);
+    onClose();
+  };
+
+  return (
+    <div
+      className="cw-modal"
+      onMouseDown={e => {
+        if (e.target === e.currentTarget) handleResetAndClose();
+      }}
+    >
+      <form
+        className={`cw-card ${isDone ? 'done' : ''}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="hmMT"
+        onSubmit={handleSubmit}
+        noValidate
+      >
+        <h2 id="hmMT">{isDone ? 'Transcript sent' : 'Email this chat'}</h2>
+        <p id="hmMP">
+          {isDone
+            ? `We sent this conversation to ${email}. Check your spam folder if it doesn't arrive.`
+            : "We'll send this conversation to the address below. Your email isn't saved in the chat."}
+        </p>
+
+        {!isDone && (
+          <>
+            <label htmlFor="hmEmail">Email address</label>
+            <input
+              id="hmEmail"
+              type="email"
+              autoComplete="email"
+              placeholder="name@example.com"
+              value={email}
+              aria-invalid={!!error}
+              autoFocus
+              onChange={e => setEmail(e.target.value)}
+            />
+            <p className="cw-err" role="alert">
+              {error}
+            </p>
+          </>
+        )}
+
+        <div className="cw-mact">
+          <button type="button" onClick={handleResetAndClose}>
+            {isDone ? 'Done' : 'Cancel'}
+          </button>
+          {!isDone && (
+            <button
+              type="submit"
+              className="cw-solid"
+              disabled={isSending}
+            >
+              {isSending ? 'Sending' : 'Send transcript'}
+            </button>
+          )}
+        </div>
+      </form>
+    </div>
+  );
+};
