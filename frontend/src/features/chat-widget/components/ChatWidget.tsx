@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import type { ChatMessage, ChatSession } from '../types/chat';
 import { useChat } from '../hooks/useChat';
 import { useAudio } from '../hooks/useAudio';
 import { LaunchButton } from './LaunchButton';
@@ -10,7 +11,7 @@ import { MessageInput } from './MessageInput';
 import { EmailModal } from './EmailModal';
 import { DEFAULT_CONFIG } from '../types/chat';
 import { generateTranscriptText, exportChatAsTxt } from '../utils/formatters';
-import '../../styles/chat-widget.css';
+import '../../../styles/chat-widget.css';
 
 export const ChatWidget: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
@@ -91,9 +92,9 @@ export const ChatWidget: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, isEmailModalOpen, isMenuOpen, isSessionsOpen, handleClose]);
 
-  const hasUserMessages = messages.some(m => m.role === 'user');
+  const hasUserMessages = messages.some((m: ChatMessage) => m.role === 'user');
 
-  const activeSession = sessions.find(s => s.id === activeSessionId);
+  const activeSession = sessions.find((s: ChatSession) => s.id === activeSessionId);
 
   // Export chat as .txt
   const handleExportTxt = useCallback(() => {
