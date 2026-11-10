@@ -9,7 +9,7 @@ import { MessageList } from './MessageList';
 import { MessageInput } from './MessageInput';
 import { EmailModal } from './EmailModal';
 import { DEFAULT_CONFIG } from '../types/chat';
-import { formatTime } from '../utils/formatters';
+import { formatTime, generateTranscriptText, exportChatAsTxt } from '../utils/formatters';
 import '../../styles/chat-widget.css';
 
 export const ChatWidget: React.FC = () => {
@@ -93,6 +93,21 @@ export const ChatWidget: React.FC = () => {
 
   const hasUserMessages = messages.some(m => m.role === 'user');
 
+  const activeSession = sessions.find(s => s.id === activeSessionId);
+
+  // Export chat as .txt
+  const handleExportTxt = useCallback(() => {
+    const sessionTitle = activeSession?.title || 'Chat';
+    const textContent = generateTranscriptText(messages, sessionTitle);
+    const sanitizedTitle = sessionTitle
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'chat';
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const filename = `hotelmate-${sanitizedTitle}-${dateStr}.txt`;
+    exportChatAsTxt(textContent, filename);
+  }, [messages, activeSession]);
+
   const transcriptText = messages
     .map(
       m =>
@@ -128,6 +143,7 @@ export const ChatWidget: React.FC = () => {
           hasUserMessages={hasUserMessages}
           onClose={() => setIsMenuOpen(false)}
           onOpenEmailModal={() => setIsEmailModalOpen(true)}
+          onExportTxt={handleExportTxt}
           onToggleSound={toggleSound}
         />
 
