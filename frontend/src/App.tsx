@@ -1,17 +1,34 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ChatWidget } from './features/chat-widget';
+import { DashboardPage } from './features/control-panel/components/DashboardPage';
+import { LoginPage } from './features/control-panel/components/LoginPage';
+import { hasControlPanelSession } from './features/control-panel/session';
+
+function ProtectedDashboard() {
+  return hasControlPanelSession() ? <DashboardPage /> : <Navigate to="/control-panel" replace />;
+}
 
 function App() {
   return (
-    <div>
-      <main>
-        <h1>HotelMate Booking Engine</h1>
-        <p>
-          Welcome to the HotelMate booking preview page. 
-        </p>
-      </main>
-
-      <ChatWidget />
-    </div>
+    <BrowserRouter>
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <div>
+              <main>
+                <h1>HotelMate Booking Engine</h1>
+                <p>Welcome to the HotelMate booking preview page.</p>
+              </main>
+              <ChatWidget />
+            </div>
+          }
+        />
+        <Route path="/control-panel" element={<LoginPage />} />
+        <Route path="/control-panel/dashboard" element={<ProtectedDashboard />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
   );
 }
 
