@@ -47,17 +47,16 @@ export const ChatMenu: React.FC<ChatMenuProps> = ({
 
   return (
     <div className="cw-menu" ref={menuRef} role="menu">
+
       <button
         type="button"
         role="menuitem"
-        disabled={!hasUserMessages}
-        title={hasUserMessages ? '' : 'Send a message first'}
         onClick={() => {
+          onToggleSound();
           onClose();
-          onOpenEmailModal();
         }}
       >
-        Email transcript
+        {soundOn ? 'Turn sound off' : 'Turn sound on'}
       </button>
 
       <button
@@ -76,13 +75,16 @@ export const ChatMenu: React.FC<ChatMenuProps> = ({
       <button
         type="button"
         role="menuitem"
+        disabled={!hasUserMessages}
+        title={hasUserMessages ? '' : 'Send a message first'}
         onClick={() => {
-          onToggleSound();
           onClose();
+          onOpenEmailModal();
         }}
       >
-        {soundOn ? 'Turn sound off' : 'Turn sound on'}
+        Email transcript
       </button>
+
 
       <button
         type="button"
