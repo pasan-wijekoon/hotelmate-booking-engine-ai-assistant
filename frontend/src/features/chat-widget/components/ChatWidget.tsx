@@ -9,6 +9,7 @@ import { SessionDrawer } from './SessionDrawer';
 import { MessageList } from './MessageList';
 import { MessageInput } from './MessageInput';
 import { EmailModal } from './EmailModal';
+import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { DEFAULT_CONFIG } from '../types/chat';
 import { generateTranscriptText, exportChatAsTxt } from '../utils/formatters';
 import '../../../styles/chat-widget.css';
@@ -18,6 +19,7 @@ export const ChatWidget: React.FC = () => {
   const [isSessionsOpen, setIsSessionsOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isEmailModalOpen, setIsEmailModalOpen] = useState(false);
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [inputText, setInputText] = useState('');
 
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -54,6 +56,7 @@ export const ChatWidget: React.FC = () => {
     setIsSessionsOpen(false);
     setIsMenuOpen(false);
     setIsEmailModalOpen(false);
+    setIsDeleteModalOpen(false);
   }, []);
 
   const handleSendMessage = useCallback(
@@ -76,7 +79,9 @@ export const ChatWidget: React.FC = () => {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isOpen) {
-        if (isEmailModalOpen) {
+        if (isDeleteModalOpen) {
+          setIsDeleteModalOpen(false);
+        } else if (isEmailModalOpen) {
           setIsEmailModalOpen(false);
         } else if (isMenuOpen) {
           setIsMenuOpen(false);
@@ -90,7 +95,7 @@ export const ChatWidget: React.FC = () => {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isEmailModalOpen, isMenuOpen, isSessionsOpen, handleClose]);
+  }, [isOpen, isDeleteModalOpen, isEmailModalOpen, isMenuOpen, isSessionsOpen, handleClose]);
 
   const hasUserMessages = messages.some((m: ChatMessage) => m.role === 'user');
 
@@ -109,6 +114,16 @@ export const ChatWidget: React.FC = () => {
     exportChatAsTxt(textContent, filename);
   }, [messages, activeSession]);
 
+  const handleDeleteCurrentChat = useCallback(() => {
+    if (!activeSessionId) return;
+    setIsDeleteModalOpen(true);
+  }, [activeSessionId]);
+
+  const handleConfirmDeleteCurrentChat = useCallback(() => {
+    if (activeSessionId) {
+      deleteSession(activeSessionId);
+    }
+  }, [activeSessionId, deleteSession]);
 
   return (
     <div className="cw" id="cw">
@@ -140,6 +155,7 @@ export const ChatWidget: React.FC = () => {
           onOpenEmailModal={() => setIsEmailModalOpen(true)}
           onExportTxt={handleExportTxt}
           onToggleSound={toggleSound}
+          onDeleteCurrentChat={handleDeleteCurrentChat}
         />
 
         <SessionDrawer
@@ -178,6 +194,12 @@ export const ChatWidget: React.FC = () => {
           isOpen={isEmailModalOpen}
           onClose={() => setIsEmailModalOpen(false)}
           messages={messages}
+          sessionTitle={activeSession?.title}
+        />
+        <DeleteConfirmModal
+          isOpen={isDeleteModalOpen}
+          onClose={() => setIsDeleteModalOpen(false)}
+          onConfirm={handleConfirmDeleteCurrentChat}
           sessionTitle={activeSession?.title}
         />
       </section>

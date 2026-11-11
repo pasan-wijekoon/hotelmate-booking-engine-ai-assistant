@@ -168,6 +168,14 @@
   background: var(--mist);
 }
 
+.cw .cw-menu button.cw-menu-danger {
+  color: #d9383a;
+}
+
+.cw .cw-menu button.cw-menu-danger:hover:not(:disabled) {
+  background: #fdf2f2;
+}
+
 .cw .cw-menu button:disabled {
   color: var(--muted);
   cursor: default;

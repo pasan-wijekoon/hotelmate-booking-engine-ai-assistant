@@ -6,6 +6,7 @@ interface ChatMenuProps {
   onOpenEmailModal: () => void;
   onExportTxt: () => void;
   onToggleSound: () => void;
+  onDeleteCurrentChat: () => void;
   soundOn: boolean;
   hasUserMessages: boolean;
 }
@@ -16,6 +17,7 @@ export const ChatMenu: React.FC<ChatMenuProps> = ({
   onOpenEmailModal,
   onExportTxt,
   onToggleSound,
+  onDeleteCurrentChat,
   soundOn,
   hasUserMessages
 }) => {
@@ -80,6 +82,18 @@ export const ChatMenu: React.FC<ChatMenuProps> = ({
         }}
       >
         {soundOn ? 'Turn sound off' : 'Turn sound on'}
+      </button>
+
+      <button
+        type="button"
+        role="menuitem"
+        className="cw-menu-danger"
+        onClick={() => {
+          onClose();
+          onDeleteCurrentChat();
+        }}
+      >
+        Delete current chat
       </button>
     </div>
   );
