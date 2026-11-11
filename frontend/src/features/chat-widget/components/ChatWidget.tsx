@@ -21,6 +21,7 @@ export const ChatWidget: React.FC = () => {
   const [isEmailModalOpen, setIsEmailModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [inputText, setInputText] = useState('');
+  const [exportError, setExportError] = useState('');
 
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -102,16 +103,21 @@ export const ChatWidget: React.FC = () => {
   const activeSession = sessions.find((s: ChatSession) => s.id === activeSessionId);
 
   // Export chat as .txt
-  const handleExportTxt = useCallback(() => {
+  const handleExportTxt = useCallback(async () => {
     const sessionTitle = activeSession?.title || 'Chat';
-    const textContent = generateTranscriptText(messages, sessionTitle);
     const sanitizedTitle = sessionTitle
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '') || 'chat';
     const dateStr = new Date().toISOString().slice(0, 10);
     const filename = `${sanitizedTitle}-${dateStr}.txt`;
-    exportChatAsTxt(textContent, filename);
+    setExportError('');
+    try {
+      const textContent = generateTranscriptText(messages, sessionTitle);
+      exportChatAsTxt(textContent, filename);
+    } catch {
+      setExportError('Unable to export the transcript.');
+    }
   }, [messages, activeSession]);
 
   const handleDeleteCurrentChat = useCallback(() => {
@@ -157,6 +163,7 @@ export const ChatWidget: React.FC = () => {
           onToggleSound={toggleSound}
           onDeleteCurrentChat={handleDeleteCurrentChat}
         />
+        {exportError && <p className="cw-err" role="alert">{exportError}</p>}
 
         <SessionDrawer
           isOpen={isSessionsOpen}

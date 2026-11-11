@@ -16,6 +16,7 @@ class TranscriptCreateRequest(BaseModel):
     messages: List[MessageItem]
     session_title: Optional[str] = "HotelMate Chat"
     hotel_name: Optional[str] = "HotelMate"
+    transcript_text: Optional[str] = None
 
 class TranscriptResponse(BaseModel):
     transcript_id: str
@@ -83,15 +84,17 @@ def generate_plain_text(
 def save_chat_transcript(
     messages: List[MessageItem],
     session_title: Optional[str] = None,
-    hotel_name: Optional[str] = None
+    hotel_name: Optional[str] = None,
+    transcript_text: Optional[str] = None
 ) -> TranscriptResponse:
     transcript_id = uuid.uuid4().hex
     created_at_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-    title = session_title or "HotelMate Chat"
-    hotel = HOTEL_NAME or hotel_name or ""
-
-    # Save only formatted plain text (.txt)
-    txt_content = generate_plain_text(messages, title, hotel, created_at_str)
+    if transcript_text is None:
+        title = session_title or "HotelMate Chat"
+        hotel = HOTEL_NAME or hotel_name or ""
+        txt_content = generate_plain_text(messages, title, hotel, created_at_str)
+    else:
+        txt_content = mask_sensitive_info(transcript_text)
     txt_path = DATA_DIR / f"{transcript_id}.txt"
     with open(txt_path, "w", encoding="utf-8") as f:
         f.write(txt_content)

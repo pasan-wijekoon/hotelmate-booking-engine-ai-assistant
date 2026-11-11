@@ -1,4 +1,5 @@
 import type { ChatMessage } from '../types/chat';
+import { generateTranscriptText } from '../utils/formatters';
 
 const BACKEND_API_BASE_URL = import.meta.env.VITE_BACKEND_API_BASE_URL || 'http://localhost:8000';
 
@@ -16,12 +17,7 @@ export interface EmailTranscriptResponse {
   };
 }
 
-/**
- * Sends the chat transcript to backend:
- * 1. Formats, uploads & saves the chat transcript.
- * 2. Gets back transcript serving URL.
- * 3. Delivers email to guest via PMS email API with the transcript link.
- */
+
 export const sendChatTranscriptApi = async (
   email: string,
   messages: ChatMessage[],
@@ -36,7 +32,8 @@ export const sendChatTranscriptApi = async (
       t: m.t
     })),
     session_title: sessionTitle,
-    hotel_name: hotelName
+    hotel_name: hotelName,
+    transcript_text: generateTranscriptText(messages, sessionTitle, hotelName)
   };
 
   const response = await fetch(`${BACKEND_API_BASE_URL}/api/chat/email-transcript`, {

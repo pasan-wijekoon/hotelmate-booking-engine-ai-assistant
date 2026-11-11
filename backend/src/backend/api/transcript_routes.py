@@ -7,7 +7,6 @@ from typing import List, Optional
 from backend.config import DATA_DIR, HOTEL_NAME
 from backend.service.transcript_service import (
     TranscriptCreateRequest,
-    TranscriptResponse,
     save_chat_transcript,
 )
 from backend.service.pms_email_service import send_pms_email
@@ -27,21 +26,6 @@ class EmailTranscriptResponse(BaseModel):
     download_url: str
     email_result: dict
 
-@router.post("/chat/export-transcript", response_model=TranscriptResponse)
-async def export_and_save_transcript(payload: TranscriptCreateRequest):
-    """
-    Formats, uploads/saves the chat transcript and returns the server's public URLs.
-    """
-    if not payload.messages:
-        raise HTTPException(status_code=400, detail="No chat messages provided to export.")
-    
-    saved_meta = save_chat_transcript(
-        messages=payload.messages,
-        session_title=payload.session_title,
-        hotel_name=payload.hotel_name
-    )
-    return saved_meta
-
 @router.post("/chat/email-transcript", response_model=EmailTranscriptResponse)
 async def send_chat_transcript_email(payload: TranscriptCreateRequest):
     """
@@ -55,12 +39,15 @@ async def send_chat_transcript_email(payload: TranscriptCreateRequest):
         raise HTTPException(status_code=400, detail="Invalid email address.")
     if not payload.messages:
         raise HTTPException(status_code=400, detail="Cannot send an empty transcript.")
+    if payload.transcript_text is not None and not payload.transcript_text.strip():
+        raise HTTPException(status_code=400, detail="Transcript text cannot be empty.")
 
     # 1. Format and save transcript
     transcript_info = save_chat_transcript(
         messages=payload.messages,
         session_title=payload.session_title,
-        hotel_name=payload.hotel_name
+        hotel_name=payload.hotel_name,
+        transcript_text=payload.transcript_text
     )
 
     # 2. Call PMS Email API with attachment link

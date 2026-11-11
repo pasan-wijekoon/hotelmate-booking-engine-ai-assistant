@@ -20,28 +20,58 @@ export const autoGenerateTitle = (msgs: { role: string; text: string }[]): strin
   return firstUserMsg ? firstUserMsg.text.slice(0, 40) : 'New chat';
 };
 
+const formatTranscriptTimestamp = (timestamp: number): string => {
+  const date = timestamp ? new Date(timestamp) : new Date(Number.NaN);
+  if (Number.isNaN(date.getTime())) {
+    return new Date().toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, ' UTC');
+  }
+
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+};
+
 export const generateTranscriptText = (
   messages: ChatMessage[],
-  sessionTitle?: string
+  sessionTitle?: string,
+  hotelName = 'HotelMate'
 ): string => {
-  const timestamp = new Date().toLocaleString();
+  const timestamp = new Date().toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, ' UTC');
+  const activeHotel = hotelName || '';
+  const headerTitle = activeHotel ? `${activeHotel} - Chat Transcript` : 'Chat Transcript';
+  const assistantName = activeHotel ? `${activeHotel} Assistant` : 'Assistant';
   const headerLines = [
     '========================================',
-    'Chat Transcript',
+    headerTitle,
+    `Session: ${sessionTitle || 'HotelMate Chat'}`,
     `Exported: ${timestamp}`,
-    sessionTitle ? `Session: ${sessionTitle}` : '',
     '========================================\n'
-  ].filter(Boolean);
+  ];
 
-  const body = messages
-    .map(m => {
-      const roleName = m.role === 'user' ? 'You' : 'Assistant';
-      const time = formatTime(m.t);
-      return `[${time}] ${roleName}:\n${m.text}\n`;
-    })
-    .join('\n');
+  const body = messages.map(message => {
+    const sender = ['user', 'guest'].includes(message.role.toLowerCase()) ? 'Guest' : assistantName;
+    const text = message.text
+      .replace(/\b(?:\d[ -]*?){13,19}\b/g, match => {
+        const digits = match.replace(/\D/g, '');
+        return digits.length >= 13 && digits.length <= 19
+          ? `**** **** **** ${digits.slice(-4)}`
+          : match;
+      })
+      .replace(/\b(cvv|cvc|security\s*code)[:=\s]+(\d{3,4})\b/gi, '$1: ***');
+    return `[${formatTranscriptTimestamp(message.t)}] ${sender}:\n${text}\n`;
+  }).join('\n');
 
-  return `${headerLines.join('\n')}\n${body}`;
+  const footer = [
+    '',
+    '',
+    '----------------------------------------',
+    activeHotel ? `Thank you for contacting ${activeHotel}.` : 'Thank you for reaching out.',
+    activeHotel
+      ? `For privacy or booking inquiries, please contact ${activeHotel} support.`
+      : 'For privacy or booking inquiries, please contact support.',
+    '----------------------------------------'
+  ];
+
+  return `${headerLines.join('\n')}\n${body}${footer.join('\n')}`;
 };
 
 export const exportChatAsTxt = (content: string, filename = 'hotelmate-transcript.txt'): void => {

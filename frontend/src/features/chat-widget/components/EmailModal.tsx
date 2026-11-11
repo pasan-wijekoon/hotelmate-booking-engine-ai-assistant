@@ -22,6 +22,7 @@ export const EmailModal: React.FC<EmailModalProps> = ({
   const [isSending, setIsSending] = useState(false);
   const [isDone, setIsDone] = useState(false);
   const [viewUrl, setViewUrl] = useState<string | null>(null);
+  
 
   if (!isOpen) return null;
 
@@ -86,15 +87,17 @@ export const EmailModal: React.FC<EmailModalProps> = ({
 
         {isDone && viewUrl && (
           <div style={{ margin: '12px 0', fontSize: '13px' }}>
-            <span>Online transcript link: </span>
-            <a
-              href={viewUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ color: 'var(--color-primary, #2563eb)', textDecoration: 'underline', wordBreak: 'break-all' }}
-            >
-              View saved transcript
-            </a>
+            <span>Saved transcript: </span>
+            {viewUrl && (
+              <a
+                href={viewUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: 'var(--color-primary, #2563eb)', textDecoration: 'underline', wordBreak: 'break-all' }}
+              >
+                View
+              </a>
+            )}
           </div>
         )}
 
