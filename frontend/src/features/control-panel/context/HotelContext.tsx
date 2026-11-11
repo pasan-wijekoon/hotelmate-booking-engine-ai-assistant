@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { getControlPanelTokens } from './session';
-import { getLoggedUserHotels } from './hotelService';
-import type { HotelSummary } from './hotelService';
+import { getControlPanelTokens } from '../utils/session';
+import { getLoggedUserHotels } from '../service/hotelService';
+import type { HotelSummary } from '../service/hotelService';
 
 const SELECTED_HOTEL_KEY = 'hotelmate-control-panel-selected-hotel-id';
 

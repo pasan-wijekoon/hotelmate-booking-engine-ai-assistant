@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { loginToControlPanel } from '../authService';
-import { hasControlPanelSession, saveControlPanelTokens } from '../session';
+import { loginToControlPanel } from '../service/authService';
+import { hasControlPanelSession, saveControlPanelTokens } from '../utils/session';
 import '../control-panel.css';
 
 export function LoginPage() {
