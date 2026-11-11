@@ -2,10 +2,13 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ChatWidget } from './features/chat-widget';
 import { DashboardPage } from './features/control-panel/components/DashboardPage';
 import { LoginPage } from './features/control-panel/components/LoginPage';
+import { HotelContextProvider } from './features/control-panel/HotelContext';
 import { hasControlPanelSession } from './features/control-panel/session';
 
 function ProtectedDashboard() {
-  return hasControlPanelSession() ? <DashboardPage /> : <Navigate to="/control-panel" replace />;
+  return hasControlPanelSession()
+    ? <HotelContextProvider><DashboardPage /></HotelContextProvider>
+    : <Navigate to="/control-panel" replace />;
 }
 
 function App() {

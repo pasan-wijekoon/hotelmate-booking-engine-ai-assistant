@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.config import ALLOWED_ORIGINS, HOST, PORT
 from backend.api.transcript_routes import router as transcript_router
 from backend.api.control_panel_auth_routes import router as control_panel_auth_router
+from backend.api.control_panel_hotel_routes import router as control_panel_hotel_router
 
 logging.basicConfig(
     level=logging.INFO,
@@ -31,10 +32,8 @@ app.add_middleware(
 # Include routers
 app.include_router(transcript_router)
 app.include_router(control_panel_auth_router)
+app.include_router(control_panel_hotel_router)
 
-@app.get("/health")
-def healthcheck():
-    return {"status": "ok", "service": "hotelmate-ai-backend"}
 
 def main() -> None:
     logger.info(f"Starting HotelMate AI Backend on {HOST}:{PORT}")
