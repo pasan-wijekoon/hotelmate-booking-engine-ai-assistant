@@ -73,7 +73,7 @@ The platform has seven layers. Layer 1 is the frontend. Layers 2 to 7 are the ba
 Supporting services:
 - **LLM reasoning service.** Ollama is the model. There is no backup model. The agents never call a model directly; they go through the reasoning service (process 2.5).
 - **Langfuse** receives traces of agent runs, LLM calls and tool calls (speed, cost and observability).
-- **Email service.** The hotel's existing email service sends the chat transcript to the guest (FR-139, FR-147). The platform sends no confirmation emails, no SMS and no owner alerts (LIM-18).
+- **Email through the PMS.** The chat transcript is sent to the guest through the email service that belongs to the HotelMate PMS (FR-139, FR-147). It is not a separate system. The platform sends no confirmation emails, no SMS and no owner alerts (LIM-18).
 
 ---
 
@@ -107,12 +107,11 @@ The whole platform is one process. It shows only what is outside it.
 | Guest | Person | Chats with the Assistant through the chat widget. |
 | Owner | Person | Owns the hotel. Sets branding, hotel information, specialized agents and custom tools, and reviews sessions and logs. |
 | SuperAdmin | Person | Runs the platform. Approves custom tools, models and go-live, controls switches and sees security alerts. |
-| HotelMate PMS APIs | System | Source of truth for rooms, rates and bookings. REST with JSON. The SuperAdmin sets the endpoint, method and payload of each main agent tool that calls it (FR-301). No backup endpoint. |
+| HotelMate PMS APIs | System | Source of truth for rooms, rates and bookings. Also sends the chat transcript email to the guest through its email service. REST with JSON. The SuperAdmin sets the endpoint, method and payload of each main agent tool that calls it (FR-301). No backup endpoint. |
 | PayPlus | System | Hosted payment page. The platform creates the payment and polls for the result. |
 | Hotel's own APIs | System | Endpoints the Owner connects as custom tools (for example a spa system). |
 | LLM (Ollama) | System | Local model reached over HTTP. Gives the agents their reasoning. |
 | Langfuse | System | Receives traces for observability. |
-| Email service | System | The hotel's own email service that delivers the chat transcript to the guest. |
 
 ### 4.2 Context data flows
 
@@ -133,8 +132,8 @@ The whole platform is one process. It shows only what is outside it.
 | Platform | LLM | Prompts |
 | LLM | Platform | Model replies |
 | Platform | Langfuse | Traces of agent runs, LLM calls and tool calls |
-| Platform | Email service | Transcript email to send |
-| Email service | Platform | Delivery status |
+| Platform | PMS APIs | Transcript email to send |
+| PMS APIs | Platform | Delivery status |
 
 ---
 
@@ -166,7 +165,7 @@ Saved settings are loaded from the Config Store by the Agentic AI service at the
 | 4.0 | Run tools and fetch data | Runs approved tools. Searches hotel information, reads from and books through the PMS (REST/JSON), creates and polls payments with PayPlus, and calls custom tools. Payment polling and booking completion run as a background job that does not depend on the chat being open (see 9.4 and 9.11). | 5, 6 |
 | 5.0 | Secure admin access | Checks admin login, the extra check (MFA), session timeout and role-based access before any change or review. | 2 |
 | 6.0 | Manage platform settings | Validates, tests, approves and saves changes as versions, and writes an audit record. Covers hotel information, widget settings, specialized agents, custom tools, the API settings of the main agents' PMS tools (SuperAdmin only), languages, switches, hotel onboarding settings, users and roles, and the AI test set. | 3 |
-| 7.0 | Send transcript email | Sends the chat transcript to the guest through the Email service, when the guest asks for it or when the chat ends. Checks the confirmed address, the guest's consent, the request limit and masking first. | 3 |
+| 7.0 | Send transcript email | Sends the chat transcript to the guest through the PMS APIs, when the guest asks for it or when the chat ends. Checks the confirmed address, the guest's consent, the request limit and masking first. | 3 |
 | 8.0 | Review sessions and audit logs | Lists, filters, opens, exports and replays sessions and runs, and lists payment recovery cases ("paid, no booking") and open data requests. Personal data is masked by role. | 3 |
 | 9.0 | Handle data requests and retention | Completes guest requests to see or delete data after the guest's identity is checked (in chat, or matched by the Owner), and deletes or anonymises old chats and traces on schedule. Booking and audit records keep no contact details (FR-287). | 3 |
 
@@ -374,7 +373,7 @@ Onboarding changes (the PMS connection, the payment account) also run "Test conn
 | Guardrail decision | 3.0 | Audit Store | Check, result (allowed, changed, blocked) and reason |
 | Traces | 2.0 | Langfuse | Agent, LLM and tool call traces, cost and speed |
 | Transcript request / chat end | 2.0, session timer | 7.0 | Request to email the transcript |
-| Transcript email / delivery status | 7.0 | Email service | Transcript message and its delivery result |
+| Transcript email / delivery status | 7.0 | PMS APIs | Transcript message and its delivery result |
 | Email record | 7.0 | Audit Store | Type (transcript), masked recipient, delivery status |
 | Settings change | Owner, SuperAdmin | 5.0 | Requested change, hotel information, approval |
 | Review request | Owner, SuperAdmin | 5.0, 8.0 | Request to view, filter, export or replay |
@@ -436,7 +435,7 @@ Onboarding changes (the PMS connection, the payment account) also run "Test conn
 | Observability | Langfuse (traces of agents, LLM calls and tool calls) |
 | Hotel system | HotelMate PMS APIs, REST with JSON (HotelMateApis) |
 | Payment | PayPlus hosted payment page |
-| Transcript email | The hotel's existing email service (provider to be confirmed) |
+| Transcript email | The email service of the HotelMate PMS (through the PMS APIs) |
 
 ### 9.2 Interfaces
 
@@ -448,7 +447,7 @@ Onboarding changes (the PMS connection, the payment account) also run "Test conn
 | Hotel system | Tools and PMS APIs | REST over HTTPS, JSON | Endpoint, method and payload come from the Config Store and only the SuperAdmin can change them (FR-301). There is no backup endpoint; a failed call follows section 9.9 |
 | Custom tools | Custom tools and the hotel's own APIs | HTTPS only, payload format chosen by the Owner, inputs checked before sending | Authentication none, API key, bearer token or basic. Secrets stored encrypted, write-only, never shown or logged. Private addresses and cross-host redirects refused. 10 second limit |
 | Payment | Tools and PayPlus | Hosted payment page shown in an iframe, status checked by polling | No card data enters the platform. No webhook is used. Polling runs as a background job until the status is final, even if the chat is closed (FR-264) |
-| Transcript email | 7.0 and the Email service | Encrypted email connection (TLS) | No card data. Personal data masked where possible. Sent only to the address the guest confirmed |
+| Transcript email | 7.0 and the PMS APIs | Encrypted email connection (TLS) | No card data. Personal data masked where possible. Sent only to the address the guest confirmed |
 | Observability | Agentic AI service and Langfuse | Traces over HTTPS | Personal and payment details hidden. Raw model reasoning not recorded |
 | Storage | Both services and MongoDB | Three separate stores | Each record carries its hotel |
 
@@ -683,7 +682,7 @@ How the Assistant is tested, and how changes are approved. No AI feature goes li
 - **Audit.** Admin actions and agent runs go to the append-only Audit Store. Traces go to Langfuse.
 - **Contact details.** A guest's name, email and phone reach the booking tool directly and never the LLM (FR-199).
 - **Uploads.** Uploaded files are checked for type, size and malware before they are read (FR-268).
-- **External systems.** Calls to the PMS, PayPlus, custom tools, the LLMs and email all carry time limits. Personal data is masked before it leaves for the LLM or the logs.
+- **External systems.** Calls to the PMS (including transcript email), PayPlus, custom tools and the LLMs all carry time limits. Personal data is masked before it leaves for the LLM or the logs.
 
 ---
 
@@ -721,7 +720,7 @@ Requirement IDs refer to SRS v1.03. FR-309 to FR-312 (independent agents and the
 4. **Typed confirmation.** The Confirm button is the safest confirmation. A typed "yes" depends on the model judging that it is clear (FR-93). Please confirm whether typed confirmations stay allowed.
 5. **Action records.** Quote, confirmation, payment status and idempotency key are kept as system records in the Chat Session Store, outside agent memory. This is needed for FR-93, FR-97, FR-247 and FR-101. Please confirm this does not conflict with "no shared state".
 6. **Audit Store holds the run ledger.** The SRS needs a read-only, tamper-evident run log that the control panel can replay (FR-204 to FR-212, NFR-42). This version stores it in the Audit Store, and uses Langfuse for traces, cost and speed. The earlier design used Langfuse as the agent audit log. Please confirm.
-7. **Transcript email.** The hotel's existing email service is assumed (FR-139). The provider and its interface are not decided. The SuperAdmin copy of transcripts (old FR-140, FR-144) was removed, because only the guest receives a message.
+7. **Transcript email.** The email is sent through the HotelMate PMS email service (FR-139). The exact PMS endpoint for sending it is still to be confirmed. The SuperAdmin copy of transcripts (old FR-140, FR-144) was removed, because only the guest receives a message.
 8. **The RAG vector database product** is not named. Earlier planning mentioned FastAPI, SQLite and ChromaDB. This document follows the stack in section 9.1. Confirm which is final.
 9. **Embedding model.** Hotel information needs embeddings for the RAG index. It is assumed to run through the same reasoning service.
 10. **Run limits.** The values in rule 9 are proposed and, like the SRS targets, are to be confirmed after the pilot.
