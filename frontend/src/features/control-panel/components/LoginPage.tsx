@@ -37,7 +37,6 @@ export function LoginPage() {
       <section className="login-card" aria-labelledby="login-title">
         <div className="login-brand-header">
           <img src="/favicon.png" alt="HotelMate logo" className="brand-logo" />
-          <p className="eyebrow">HOTELMATE</p>
           <h1 id="login-title">Control panel</h1>
         </div>
         <p className="login-intro">Sign in with your HotelMate PMS account to continue.</p>
