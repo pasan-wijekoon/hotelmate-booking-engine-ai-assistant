@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { loginToControlPanel } from '../service/authService';
 import { hasControlPanelSession, saveControlPanelTokens } from '../utils/session';
-import '../control-panel.css';
+import '../styles/control-panel.css';
 
 export function LoginPage() {
   const navigate = useNavigate();

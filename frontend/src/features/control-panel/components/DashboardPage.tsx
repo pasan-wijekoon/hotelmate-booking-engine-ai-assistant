@@ -1,7 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { clearControlPanelSession } from '../utils/session';
 import { useHotelContext } from '../context/HotelContext';
-import '../control-panel.css';
+import '../styles/control-panel.css';
 
 export function DashboardPage() {
   const navigate = useNavigate();
