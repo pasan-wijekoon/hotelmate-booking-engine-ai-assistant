@@ -1,8 +1,7 @@
 [project]
 name = "backend"
 version = "0.1.0"
-description = "Add your description here"
-readme = "README.md"
+description = "Booking Engine Agentic AI Backend"
 authors = [
     { name = "Pasan Wijekoon", email = "pasan.16109@gmail.com" }
 ]
