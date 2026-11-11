@@ -9,8 +9,8 @@ load_dotenv(dotenv_path=BASE_DIR / ".env")
 HOST: str = os.getenv("HOST", "127.0.0.1")
 PORT: int = int(os.getenv("PORT", "8000"))
 
-PMS_API_BASE_URL: str = os.getenv("PMS_API_BASE_URL", "https://api.hotelmate.app").rstrip("/")
-PMS_ACCESS_TOKEN: str = os.getenv("PMS_ACCESS_TOKEN", "").strip()
+PMS_API_BASE_URL: str = (os.getenv("HotelMate_PMS_BASE_URL") or "").rstrip("/")
+PMS_ACCESS_TOKEN: str = (os.getenv("HotelMate_PMS_ACCESS_TOKEN") or "").strip()
 
 # Base public URL used for transcript attachments
 PUBLIC_SERVER_URL: str = os.getenv("PUBLIC_SERVER_URL", f"http://{HOST}:{PORT}").rstrip("/")
