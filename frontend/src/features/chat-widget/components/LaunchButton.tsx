@@ -13,11 +13,11 @@ export const LaunchButton: React.FC<LaunchButtonProps> = ({ isOpen, onOpen }) =>
       className="cw-launch"
       id="hmLaunch"
       type="button"
+      aria-label="Ask HotelMate"
       aria-controls="hmPanel"
       onClick={onOpen}
     >
       <img src="./favicon.png" alt="HotelMate icon" />
-      <span>Ask HotelMate</span>
     </button>
   );
 };
