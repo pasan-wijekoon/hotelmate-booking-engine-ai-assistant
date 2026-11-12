@@ -44,7 +44,7 @@ def test_login_proxies_credentials_and_returns_tokens(monkeypatch):
         "refreshToken": "refresh-token",
     }
     post.assert_awaited_once_with(
-        f"{control_panel_auth_routes.HOTELMATE_PMS_URL}/api/auth/login",
+        f"{control_panel_auth_routes.PMS_API_BASE_URL}/api/auth/login",
         json={"userName": "frontdesk", "password": "secret"},
         headers={"Accept": "application/json"},
     )
