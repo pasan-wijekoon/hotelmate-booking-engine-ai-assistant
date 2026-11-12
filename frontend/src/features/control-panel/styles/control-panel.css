@@ -235,7 +235,8 @@
   text-decoration: none;
 }
 
-.dashboard-navigation-link[aria-current="page"] {
+.dashboard-navigation-link[aria-current="page"],
+.dashboard-navigation-link.active {
   color: #1a73e8;
   background: #e8f0fe;
 }

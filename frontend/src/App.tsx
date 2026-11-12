@@ -1,13 +1,23 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ChatWidget } from './features/chat-widget';
-import { DashboardPage } from './features/control-panel/components/DashboardPage';
-import { LoginPage } from './features/control-panel/components/LoginPage';
-import { HotelContextProvider } from './features/control-panel/context/HotelContext';
-import { hasControlPanelSession } from './features/control-panel/utils/session';
+import {
+  ChatSessionsPage,
+  ControlPanelLayout,
+  DashboardPage,
+  hasControlPanelSession,
+  HotelContextProvider,
+  HotelInformationPage,
+  LoginPage,
+  WidgetConfigurationPage,
+} from './features/control-panel';
 
-function ProtectedDashboard() {
+function ProtectedControlPanel() {
   return hasControlPanelSession()
-    ? <HotelContextProvider><DashboardPage /></HotelContextProvider>
+    ? (
+      <HotelContextProvider>
+        <ControlPanelLayout />
+      </HotelContextProvider>
+    )
     : <Navigate to="/control-panel" replace />;
 }
 
@@ -28,7 +38,12 @@ function App() {
           }
         />
         <Route path="/control-panel" element={<LoginPage />} />
-        <Route path="/control-panel/dashboard" element={<ProtectedDashboard />} />
+        <Route path="/control-panel" element={<ProtectedControlPanel />}>
+          <Route path="dashboard" element={<DashboardPage />} />
+          <Route path="hotel-information" element={<HotelInformationPage />} />
+          <Route path="chat-sessions" element={<ChatSessionsPage />} />
+          <Route path="widget-configuration" element={<WidgetConfigurationPage />} />
+        </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
