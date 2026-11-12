@@ -42,6 +42,7 @@ function App() {
         <Route path="/control-panel" element={<LoginPage />} />
         <Route path="/control-panel" element={<ProtectedControlPanel />}>
           <Route path="dashboard" element={<DashboardPage />} />
+          <Route path="widget-configuration" element={<WidgetConfigurationPage />} />
           <Route path="hotel-information" element={<HotelInformationPage />} />
           <Route path="chat-sessions" element={<ChatSessionsPage />} />
           <Route path="agents">
