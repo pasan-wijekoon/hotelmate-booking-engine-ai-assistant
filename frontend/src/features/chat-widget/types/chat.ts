@@ -28,6 +28,7 @@ export interface ChatConfig {
   chips: string[];
   storeKey: string;
   soundKey: string;
+  hotelId: number;
 }
 
 export const DEFAULT_CONFIG: ChatConfig = {
@@ -38,5 +39,6 @@ export const DEFAULT_CONFIG: ChatConfig = {
     "Check-in and check-out times"
   ],
   storeKey: "hm-chat-v2",
-  soundKey: "hm-sound"
+  soundKey: "hm-sound",
+  hotelId: Number(import.meta.env.VITE_DEFAULT_HOTEL_ID || 1),
 };

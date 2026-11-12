@@ -1,0 +1,129 @@
+import type { ChatSession, ChatMessage } from '../types/chat';
+
+const BACKEND_BASE = (import.meta.env.VITE_BACKEND_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
+
+export interface RemoteSession {
+  _id?: string;
+  hotel_id: number;
+  session_id: string;
+  started_at: string;
+  messages: Array<{
+    role: 'guest' | 'assistant';
+    content: string;
+    created_at: string;
+  }>;
+}
+
+/**
+ * Upsert or synchronize an entire chat session and its current messages.
+ */
+export async function syncSessionToBackend(
+  hotelId: number,
+  session: ChatSession
+): Promise<boolean> {
+  try {
+    const payload = {
+      hotel_id: hotelId,
+      started_at: new Date(session.created).toISOString(),
+      messages: session.msgs.map(m => ({
+        role: m.role === 'user' ? 'guest' : 'assistant',
+        content: m.text,
+        t: m.t,
+      })),
+    };
+
+    const res = await fetch(`${BACKEND_BASE}/api/chat-sessions/${encodeURIComponent(session.id)}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+
+    return res.ok;
+  } catch (err) {
+    console.warn(`[chatSync] Could not sync session ${session.id}:`, err);
+    return false;
+  }
+}
+
+/**
+ * Append a single message directly to the backend database.
+ */
+export async function appendMessageToBackend(
+  hotelId: number,
+  sessionId: string,
+  message: ChatMessage
+): Promise<boolean> {
+  try {
+    const payload = {
+      hotel_id: hotelId,
+      role: message.role === 'user' ? 'guest' : 'assistant',
+      content: message.text,
+      t: message.t,
+    };
+
+    const res = await fetch(`${BACKEND_BASE}/api/chat-sessions/${encodeURIComponent(sessionId)}/messages`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+
+    return res.ok;
+  } catch (err) {
+    console.warn(`[chatSync] Could not append message to session ${sessionId}:`, err);
+    return false;
+  }
+}
+
+/**
+ * Delete a chat session from backend database.
+ */
+export async function deleteSessionFromBackend(
+  hotelId: number,
+  sessionId: string
+): Promise<boolean> {
+  try {
+    const res = await fetch(`${BACKEND_BASE}/api/chat-sessions/${encodeURIComponent(sessionId)}?hotel_id=${hotelId}`, {
+      method: 'DELETE',
+    });
+    return res.ok;
+  } catch (err) {
+    console.warn(`[chatSync] Could not delete session ${sessionId}:`, err);
+    return false;
+  }
+}
+
+/**
+ * Fetch all sessions for a hotel (used by Control Panel).
+ */
+export async function fetchHotelChatSessions(
+  hotelId: number,
+  limit: number = 50,
+  skip: number = 0
+): Promise<RemoteSession[]> {
+  const res = await fetch(`${BACKEND_BASE}/api/chat-sessions?hotel_id=${hotelId}&limit=${limit}&skip=${skip}`);
+  if (!res.ok) {
+    throw new Error(`Failed to load chat sessions: ${res.statusText}`);
+  }
+  const data = await res.json();
+  return data.sessions || [];
+}
+
+/**
+ * Fetch a single session by ID.
+ */
+export async function fetchHotelChatSessionById(
+  hotelId: number,
+  sessionId: string
+): Promise<RemoteSession | null> {
+  const res = await fetch(`${BACKEND_BASE}/api/chat-sessions/${encodeURIComponent(sessionId)}?hotel_id=${hotelId}`);
+  if (!res.ok) {
+    if (res.status === 404) return null;
+    throw new Error(`Failed to load chat session: ${res.statusText}`);
+  }
+  const data = await res.json();
+  return data.session || null;
+}
