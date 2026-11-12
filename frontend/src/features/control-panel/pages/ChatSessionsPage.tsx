@@ -55,12 +55,8 @@ export function ChatSessionsPage() {
 
   return (
     <>
-      <p className="eyebrow">CHAT SESSIONS</p>
       <h1>Chat Sessions</h1>
-      <p>
-        View real-time guest conversations, inquiry history, and interactions synchronized with the database for{' '}
-        <strong>{selectedHotel?.hotelName || 'your property'}</strong>.
-      </p>
+      
 
       {error && <div className="login-error-banner" style={{ margin: '16px 0' }}>{error}</div>}
 
