@@ -8,6 +8,8 @@ export {
   HotelInformationPage,
   ChatSessionsPage,
   WidgetConfigurationPage,
+  MainAgentsPage,
+  SpecializedAgentsPage,
 } from './pages';
 
 // Context
