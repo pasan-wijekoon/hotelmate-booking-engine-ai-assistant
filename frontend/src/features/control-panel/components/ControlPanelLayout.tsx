@@ -12,7 +12,6 @@ type NavItem = {
 };
 
 const NAVIGATION_ITEMS: NavItem[] = [
-  { label: 'Overview', to: '/control-panel/dashboard' },
   { label: 'Widget Configuration', to: '/control-panel/widget-configuration' },
   { label: 'Chat Sessions', to: '/control-panel/chat-sessions' },
   { label: 'Hotel Information', to: '/control-panel/hotel-information' },
