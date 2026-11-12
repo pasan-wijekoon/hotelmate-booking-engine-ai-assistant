@@ -4,6 +4,11 @@ import { DEFAULT_CONFIG } from '../types/chat';
 import { loadChatData, saveChatData, createNewSession } from '../service/chatStorage';
 import { streamMockReply } from '../service/mockChatService';
 import { generateId, autoGenerateTitle } from '../utils/formatters';
+import {
+  syncSessionToBackend,
+  appendMessageToBackend,
+  deleteSessionFromBackend,
+} from '../service/chatSessionSyncService';
 
 interface UseChatOptions {
   config?: ChatConfig;
@@ -27,6 +32,15 @@ export const useChat = ({
 
   const activeSession = data.sessions.find(s => s.id === data.active) || data.sessions[0];
   const messages = activeSession ? activeSession.msgs : [];
+
+  // Synchronize initial active session to backend once on startup if present
+  const hasInitializedRef = useRef(false);
+  useEffect(() => {
+    if (!hasInitializedRef.current && activeSession) {
+      hasInitializedRef.current = true;
+      syncSessionToBackend(config.hotelId, activeSession);
+    }
+  }, [activeSession, config.hotelId]);
 
   const updateActiveSession = useCallback(
     (updater: (session: ChatSession) => ChatSession) => {
@@ -70,7 +84,9 @@ export const useChat = ({
       active: newSession.id,
       sessions: [newSession, ...prev.sessions]
     }));
-  }, [isBusy, messages, config.greeting]);
+    // Sync new session to database
+    syncSessionToBackend(config.hotelId, newSession);
+  }, [isBusy, messages, config.greeting, config.hotelId]);
 
   const deleteSession = useCallback((id: string) => {
     setData(prev => {
@@ -83,7 +99,9 @@ export const useChat = ({
         : filtered[0].id;
       return { active: newActive, sessions: filtered };
     });
-  }, []);
+    // Remove from database
+    deleteSessionFromBackend(config.hotelId, id);
+  }, [config.hotelId]);
 
   const renameSession = useCallback((id: string, name: string) => {
     const trimmed = name.trim().slice(0, 60);
@@ -125,6 +143,11 @@ export const useChat = ({
         ...session,
         msgs: [...session.msgs, userMsg]
       }));
+
+      // Async sync to database
+      if (activeSession) {
+        appendMessageToBackend(config.hotelId, activeSession.id, userMsg);
+      }
 
       setIsBusy(true);
 
@@ -189,12 +212,16 @@ export const useChat = ({
           msgs: [...session.msgs, finalMsg]
         }));
 
+        if (activeSession) {
+          appendMessageToBackend(config.hotelId, activeSession.id, finalMsg);
+        }
+
         if (!isAborted && !hasError && onAssistantMessageFinished) {
           onAssistantMessageFinished();
         }
       }
     },
-    [isBusy, updateActiveSession, onAssistantMessageFinished]
+    [isBusy, updateActiveSession, activeSession, config.hotelId, onAssistantMessageFinished]
   );
 
   return {
