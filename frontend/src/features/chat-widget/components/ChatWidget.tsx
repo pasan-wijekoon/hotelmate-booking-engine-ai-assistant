@@ -11,10 +11,17 @@ import { MessageInput } from './MessageInput';
 import { EmailModal } from './EmailModal';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { DEFAULT_CONFIG } from '../types/chat';
+import {
+  DEFAULT_WIDGET_CONFIG,
+  getPublicWidgetConfig,
+} from '../../../services/widgetConfigService';
+import type { WidgetConfig } from '../../../services/widgetConfigService';
 import { generateTranscriptText, exportChatAsTxt } from '../utils/formatters';
 import '../../../styles/chat-widget.css';
 
 export const ChatWidget: React.FC = () => {
+  const [widgetConfig, setWidgetConfig] = useState<WidgetConfig>(DEFAULT_WIDGET_CONFIG);
+  const [configError, setConfigError] = useState('');
   const [isOpen, setIsOpen] = useState(false);
   const [isSessionsOpen, setIsSessionsOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -26,6 +33,11 @@ export const ChatWidget: React.FC = () => {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const { soundOn, toggleSound, initAudio, playPop } = useAudio();
+  const chatConfig = React.useMemo(() => ({
+    ...DEFAULT_CONFIG,
+    greeting: widgetConfig.greeting,
+    chips: widgetConfig.chips,
+  }), [widgetConfig]);
 
   const {
     sessions,
@@ -40,9 +52,24 @@ export const ChatWidget: React.FC = () => {
     deleteSession,
     renameSession
   } = useChat({
-    config: DEFAULT_CONFIG,
+    config: chatConfig,
     onAssistantMessageFinished: playPop
   });
+
+  useEffect(() => {
+    let isCurrent = true;
+    setConfigError('');
+    void getPublicWidgetConfig(DEFAULT_CONFIG.hotelId)
+      .then(config => {
+        if (isCurrent) setWidgetConfig(config);
+      })
+      .catch((error: unknown) => {
+        if (isCurrent) {
+          setConfigError(error instanceof Error ? error.message : 'Could not load widget configuration.');
+        }
+      });
+    return () => { isCurrent = false; };
+  }, []);
 
   const handleOpen = useCallback(() => {
     initAudio();
@@ -132,8 +159,40 @@ export const ChatWidget: React.FC = () => {
   }, [activeSessionId, deleteSession]);
 
   return (
-    <div className="cw" id="cw">
-      <LaunchButton isOpen={isOpen} onOpen={handleOpen} />
+    <div
+      className="cw"
+      id="cw"
+      style={{
+        '--brand-color': widgetConfig.brand_color,
+        '--brand': widgetConfig.brand_color,
+        '--text-color': widgetConfig.text_color,
+        '--ink': widgetConfig.text_color,
+        '--muted-text-color': widgetConfig.muted_text_color,
+        '--muted': widgetConfig.muted_text_color,
+        '--soft-surface-color': widgetConfig.soft_surface_color,
+        '--mist': widgetConfig.soft_surface_color,
+        '--border-color': widgetConfig.border_color,
+        '--line': widgetConfig.border_color,
+        '--link-color': widgetConfig.link_color,
+        '--link': widgetConfig.link_color,
+        '--surface-color': widgetConfig.surface_color,
+        '--input-border-color': widgetConfig.input_border_color,
+        '--placeholder-color': widgetConfig.placeholder_color,
+        '--hover-surface-color': widgetConfig.hover_surface_color,
+        '--selected-surface-color': widgetConfig.selected_surface_color,
+        '--selected-border-color': widgetConfig.selected_border_color,
+        '--scrollbar-color': widgetConfig.scrollbar_color,
+        '--scrollbar-hover-color': widgetConfig.scrollbar_hover_color,
+        '--scrollbar-active-color': widgetConfig.scrollbar_active_color,
+        '--danger-color': widgetConfig.danger_color,
+        '--danger-surface-color': widgetConfig.danger_surface_color,
+        '--send-button-text-color': widgetConfig.send_button_text_color,
+        '--send-button-hover-color': widgetConfig.send_button_hover_color,
+        '--shadow-color': widgetConfig.shadow_color,
+        '--overlay-color': widgetConfig.overlay_color,
+      } as React.CSSProperties}
+    >
+      <LaunchButton isOpen={isOpen} logoUrl={widgetConfig.logo_url} onOpen={handleOpen} />
 
       <section
         className={`cw-panel ${isOpen ? 'open' : ''}`}
@@ -143,6 +202,8 @@ export const ChatWidget: React.FC = () => {
         aria-hidden={!isOpen}
       >
         <ChatHeader
+          hotelName={widgetConfig.hotel_name}
+          logoUrl={widgetConfig.logo_url}
           isSessionsOpen={isSessionsOpen}
           isMenuOpen={isMenuOpen}
           onToggleSessions={() => {
@@ -164,6 +225,7 @@ export const ChatWidget: React.FC = () => {
           onDeleteCurrentChat={handleDeleteCurrentChat}
         />
         {exportError && <p className="cw-err" role="alert">{exportError}</p>}
+        {configError && <p className="cw-err" role="alert">{configError}</p>}
 
         <SessionDrawer
           isOpen={isSessionsOpen}
@@ -179,7 +241,7 @@ export const ChatWidget: React.FC = () => {
         <MessageList
           messages={messages}
           streamingMessage={streamingMessage}
-          chips={DEFAULT_CONFIG.chips}
+          chips={widgetConfig.chips}
           onSelectChip={handleSelectChip}
           inputRef={inputRef}
         />
@@ -202,6 +264,7 @@ export const ChatWidget: React.FC = () => {
           onClose={() => setIsEmailModalOpen(false)}
           messages={messages}
           sessionTitle={activeSession?.title}
+          hotelName={widgetConfig.hotel_name}
         />
         <DeleteConfirmModal
           isOpen={isDeleteModalOpen}

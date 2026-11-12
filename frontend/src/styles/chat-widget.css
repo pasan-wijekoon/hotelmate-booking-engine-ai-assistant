@@ -1,15 +1,9 @@
 /* ---------- HotelMate Chat Widget Styles ---------- */
 .cw {
-  --brand: #00aeef;
-  --ink: #0d2b3b;
-  --muted: #566b78;
-  --mist: #eef3f6;
-  --line: #d8e2e8;
-  --link: #00709f;
   font-family: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 15px;
   line-height: 1.45;
-  color: var(--ink);
+  color: var(--text-color);
 }
 
 .cw * {
@@ -41,15 +35,15 @@
   padding: 0;
   border: 1px solid var(--line);
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 2px 10px rgba(13, 43, 59, 0.14);
+  background: var(--surface-color);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--shadow-color) 14%, transparent);
   cursor: pointer;
   transition: transform 0.16s ease, box-shadow 0.16s ease;
 }
 
 .cw-launch:hover {
   transform: translateY(-2px) scale(1.04);
-  box-shadow: 0 4px 14px rgba(13, 43, 59, 0.2);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--shadow-color) 20%, transparent);
 }
 
 .cw-launch[hidden] {
@@ -72,11 +66,11 @@
   height: min(640px, calc(100dvh - 40px));
   display: flex;
   flex-direction: column;
-  background: #fff;
+  background: var(--surface-color);
   border: 1px solid var(--line);
   border-top: 3px solid var(--brand);
   border-radius: 14px;
-  box-shadow: 0 12px 40px rgba(13, 43, 59, 0.18);
+  box-shadow: 0 12px 40px color-mix(in srgb, var(--shadow-color) 18%, transparent);
   overflow: hidden;
   transform-origin: bottom right;
   opacity: 0;
@@ -99,7 +93,7 @@
   gap: 10px;
   padding: 10px 10px 10px 14px;
   border-bottom: 1px solid var(--line);
-  background: #fff;
+  background: var(--surface-color);
 }
 
 .cw-head img {
@@ -147,10 +141,10 @@
   z-index: 2;
   min-width: 170px;
   padding: 4px;
-  background: #fff;
+  background: var(--surface-color);
   border: 1px solid var(--line);
   border-radius: 10px;
-  box-shadow: 0 6px 20px rgba(13, 43, 59, 0.14);
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--shadow-color) 14%, transparent);
 }
 
 .cw .cw-menu button {
@@ -169,11 +163,11 @@
 }
 
 .cw .cw-menu button.cw-menu-danger {
-  color: #d9383a;
+  color: var(--danger-color);
 }
 
 .cw .cw-menu button.cw-menu-danger:hover:not(:disabled) {
-  background: #fdf2f2;
+  background: var(--danger-surface-color);
 }
 
 .cw .cw-menu button:disabled {
@@ -188,7 +182,7 @@
   z-index: 1;
   display: flex;
   flex-direction: column;
-  background: #fff;
+  background: var(--surface-color);
 }
 
 .cw-shead {
@@ -206,7 +200,7 @@
   padding: 6px 12px;
   border: 1px solid var(--brand);
   border-radius: 999px;
-  background: #fff;
+  background: var(--surface-color);
   color: var(--link);
   font-weight: 500;
   font-size: 14px;
@@ -214,7 +208,7 @@
 }
 
 .cw .cw-newbtn:hover {
-  background: #e6f7fe;
+  background: var(--hover-surface-color);
 }
 
 .cw-slist {
@@ -223,7 +217,7 @@
   padding: 0 8px;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: #b9c8d2 transparent;
+  scrollbar-color: var(--input-border-color) transparent;
 }
 
 .cw-sess {
@@ -237,8 +231,8 @@
 }
 
 .cw-sess.on {
-  background: #eaf8fe;
-  border-color: #bfe9fa;
+  background: var(--selected-surface-color);
+  border-color: var(--selected-border-color);
 }
 
 .cw .cw-sopen {
@@ -273,7 +267,7 @@
   font-size: 15px;
   color: inherit;
   outline: none;
-  box-shadow: 0 0 0 3px rgba(0, 174, 239, 0.2);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 20%, transparent);
 }
 
 .cw-sact {
@@ -298,7 +292,7 @@
   padding: 9px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: #fff;
+  background: var(--surface-color);
   font-weight: 500;
   transition: background 0.12s;
 }
@@ -368,19 +362,19 @@
   top: 0;
   height: 0;
   border-radius: 999px;
-  background: #b7c7d1;
+  background: var(--scrollbar-color);
   will-change: transform;
   transition: background 0.12s, left 0.12s, right 0.12s;
 }
 
 .cw-scroll:hover .cw-thumb {
-  background: #93aab8;
+  background: var(--scrollbar-hover-color);
   left: 3px;
   right: 3px;
 }
 
 .cw-thumb.drag {
-  background: #6f8a99;
+  background: var(--scrollbar-active-color);
   left: 3px;
   right: 3px;
 }
@@ -398,8 +392,8 @@
   padding: 7px 14px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: #fff;
-  box-shadow: 0 4px 14px rgba(13, 43, 59, 0.18);
+  background: var(--surface-color);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--shadow-color) 18%, transparent);
   font-size: 13px;
   font-weight: 600;
   color: var(--link);
@@ -409,7 +403,7 @@
 }
 
 .cw-jump:hover {
-  background: #e6f7fe;
+  background: var(--hover-surface-color);
 }
 
 /* Messages & Bubbles */
@@ -440,7 +434,7 @@
 
 .cw-msg.user .cw-bub {
   background: var(--brand);
-  color: #04202e;
+  color: var(--ink);
   border-bottom-right-radius: 4px;
 }
 
@@ -473,7 +467,7 @@
   padding: 7px 12px;
   border: 1px solid var(--brand);
   border-radius: 999px;
-  background: #fff;
+  background: var(--surface-color);
   color: var(--link);
   font-weight: 500;
   font-size: 14px;
@@ -481,7 +475,7 @@
 }
 
 .cw-chip:hover {
-  background: #e6f7fe;
+  background: var(--hover-surface-color);
 }
 
 /* Typing Dots */
@@ -532,7 +526,7 @@
 .cw-form {
   padding: 10px 12px 4px;
   border-top: 1px solid var(--line);
-  background: #fff;
+  background: var(--surface-color);
 }
 
 .cw-box {
@@ -540,16 +534,16 @@
   align-items: flex-end;
   gap: 6px;
   padding: 5px 5px 5px 14px;
-  border: 1px solid #b9c8d2;
+  border: 1px solid var(--input-border-color);
   border-radius: 14px;
-  background: #fff;
+  background: var(--surface-color);
   cursor: text;
   transition: border-color 0.12s, box-shadow 0.12s;
 }
 
 .cw-box:focus-within {
   border-color: var(--brand);
-  box-shadow: 0 0 0 3px rgba(0, 174, 239, 0.2);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 20%, transparent);
 }
 
 .cw-box textarea {
@@ -574,7 +568,7 @@
 }
 
 .cw-box textarea::placeholder {
-  color: #74868f;
+  color: var(--placeholder-color);
 }
 
 .cw-count {
@@ -583,6 +577,10 @@
   color: var(--muted);
   text-align: right;
   min-height: 18px;
+}
+
+.cw-count-error {
+  color: var(--danger-color);
 }
 
 .cw .cw-send {
@@ -594,8 +592,8 @@
   padding: 0;
   border: 0;
   border-radius: 10px;
-  background: var(--ink);
-  color: #fff;
+  background: var(--brand);
+  color: var(--send-button-text-color);
   transition: background 0.12s, transform 0.12s, opacity 0.12s;
 }
 
@@ -605,7 +603,7 @@
 }
 
 .cw .cw-send:hover:not(:disabled) {
-  background: #14506e;
+  background: var(--send-button-hover-color);
 }
 
 .cw .cw-send:active:not(:disabled) {
@@ -625,6 +623,10 @@
   text-align: center;
 }
 
+.cw-link {
+  color: var(--link);
+}
+
 /* Modal */
 .cw-modal {
   position: absolute;
@@ -633,15 +635,15 @@
   display: grid;
   place-items: center;
   padding: 20px;
-  background: rgba(13, 43, 59, 0.45);
+  background: color-mix(in srgb, var(--overlay-color) 45%, transparent);
 }
 
 .cw-card {
   width: 100%;
   padding: 18px;
-  background: #fff;
+  background: var(--surface-color);
   border-radius: 14px;
-  box-shadow: 0 10px 30px rgba(13, 43, 59, 0.25);
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--shadow-color) 25%, transparent);
 }
 
 .cw-card h2 {
@@ -666,7 +668,7 @@
 .cw-card input {
   width: 100%;
   padding: 9px 12px;
-  border: 1px solid #b9c8d2;
+  border: 1px solid var(--input-border-color);
   border-radius: 10px;
   font: inherit;
   font-size: 15px;
@@ -679,14 +681,14 @@
 }
 
 .cw-card input[aria-invalid="true"] {
-  border-color: #b3261e;
+  border-color: var(--danger-color);
 }
 
 .cw-card .cw-err {
   min-height: 18px;
   margin: 6px 0 0;
   font-size: 12.5px;
-  color: #b3261e;
+  color: var(--danger-color);
 }
 
 .cw-mact {
@@ -700,14 +702,19 @@
   padding: 9px 14px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: #fff;
+  background: var(--surface-color);
   font-weight: 500;
 }
 
 .cw .cw-mact .cw-solid {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: #fff;
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--send-button-text-color);
+}
+
+.cw .cw-mact .cw-solid:hover:not(:disabled) {
+  background: var(--send-button-hover-color);
+  border-color: var(--send-button-hover-color);
 }
 
 .cw .cw-mact .cw-solid:disabled {

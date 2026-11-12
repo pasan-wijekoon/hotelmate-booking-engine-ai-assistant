@@ -1,0 +1,32 @@
+:root {
+  /* ── Appearance tokens (configurable via Widget Configuration page) ── */
+  --brand-color:        #00aeef;
+  --text-color:         #0d2b3b;
+  --muted-text-color:   #566b78;
+  --soft-surface-color: #eef3f6;
+  --border-color:       #d8e2e8;
+  --link-color:         #00709f;
+  --surface-color:      #ffffff;
+  --input-border-color: #b9c8d2;
+  --placeholder-color:  #74868f;
+  --hover-surface-color: #e6f7fe;
+  --selected-surface-color: #eaf8fe;
+  --selected-border-color: #bfe9fa;
+  --scrollbar-color: #b7c7d1;
+  --scrollbar-hover-color: #93aab8;
+  --scrollbar-active-color: #6f8a99;
+  --danger-color: #b3261e;
+  --danger-surface-color: #fdf2f2;
+  --send-button-text-color: #ffffff;
+  --send-button-hover-color: #008ec3;
+  --shadow-color: #0d2b3b;
+  --overlay-color: #0d2b3b;
+
+  /* Backward-compat aliases used throughout chat-widget.css */
+  --brand: var(--brand-color);
+  --ink:   var(--text-color);
+  --muted: var(--muted-text-color);
+  --mist:  var(--soft-surface-color);
+  --line:  var(--border-color);
+  --link:  var(--link-color);
+}

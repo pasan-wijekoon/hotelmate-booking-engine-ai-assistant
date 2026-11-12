@@ -104,10 +104,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
         </button>
       </div>
 
-      <div
-        className="cw-count"
-        style={{ color: isOverLimit ? '#b3261e' : undefined }}
-      >
+      <div className={`cw-count${isOverLimit ? ' cw-count-error' : ''}`}>
         {showCount ? `${charCount} / ${maxLength}` : ''}
       </div>
     </form>

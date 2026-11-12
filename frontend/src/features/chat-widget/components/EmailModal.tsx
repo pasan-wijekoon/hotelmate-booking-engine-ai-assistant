@@ -90,10 +90,11 @@ export const EmailModal: React.FC<EmailModalProps> = ({
             <span>Saved transcript: </span>
             {viewUrl && (
               <a
+                className="cw-link"
                 href={viewUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                style={{ color: 'var(--color-primary, #2563eb)', textDecoration: 'underline', wordBreak: 'break-all' }}
+                style={{ textDecoration: 'underline', wordBreak: 'break-all' }}
               >
                 View
               </a>

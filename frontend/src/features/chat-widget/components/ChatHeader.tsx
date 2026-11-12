@@ -1,6 +1,8 @@
 import React from 'react';
 
 interface ChatHeaderProps {
+  hotelName: string;
+  logoUrl: string;
   onToggleSessions: () => void;
   onToggleMenu: () => void;
   onClose: () => void;
@@ -9,6 +11,8 @@ interface ChatHeaderProps {
 }
 
 export const ChatHeader: React.FC<ChatHeaderProps> = ({
+  hotelName,
+  logoUrl,
   onToggleSessions,
   onToggleMenu,
   onClose,
@@ -17,9 +21,16 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
 }) => {
   return (
     <header className="cw-head">
-      <img src="./favicon.png" alt="HotelMate icon" />
+      <img
+        src={logoUrl }
+        alt={hotelName ? `${hotelName} logo` : 'HotelMate icon'}
+        onError={event => {
+          event.currentTarget.onerror = null;
+          event.currentTarget.src = '/favicon.png';
+        }}
+      />
       <div className="cw-title">
-        <b>HotelMate Assistant</b>
+        <b>{hotelName }</b>
         <span>AI assistant</span>
       </div>
 
