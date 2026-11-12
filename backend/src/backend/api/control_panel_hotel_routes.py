@@ -6,9 +6,8 @@ from backend.config import PMS_API_BASE_URL
 router = APIRouter(prefix="/api/control-panel/hotels", tags=["Control Panel Hotels"])
 
 
-@router.get("/logged-user")
-async def get_logged_user_hotels(
-    authorization: str | None = Header(default=None),
+async def fetch_logged_user_hotels(
+    authorization: str | None,
 ) -> list[dict[str, object]]:
     scheme, separator, token = (authorization or "").partition(" ")
     if not separator or scheme.lower() != "bearer" or not token.strip():
@@ -43,3 +42,10 @@ async def get_logged_user_hotels(
         raise HTTPException(status_code=502, detail="HotelMate PMS returned an invalid hotel list.")
 
     return hotels
+
+
+@router.get("/logged-user")
+async def get_logged_user_hotels(
+    authorization: str | None = Header(default=None),
+) -> list[dict[str, object]]:
+    return await fetch_logged_user_hotels(authorization)
