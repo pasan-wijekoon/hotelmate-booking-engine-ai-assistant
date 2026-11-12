@@ -66,9 +66,7 @@ export function ChatSessionsPage() {
         </div>
       ) : sessions.length === 0 ? (
         <div className="dashboard-placeholder">
-          <div className="dashboard-placeholder-icon" aria-hidden="true">💬</div>
           <h2>No chat sessions found</h2>
-          <p>Conversations started in the guest chat widget will appear here automatically.</p>
         </div>
       ) : (
         <div
