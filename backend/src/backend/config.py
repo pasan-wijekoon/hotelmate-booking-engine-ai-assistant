@@ -20,5 +20,9 @@ ALLOWED_ORIGINS: list[str] = [origin.strip() for origin in raw_origins.split(","
 
 HOTEL_NAME: str = os.getenv("HOTEL_NAME", "").strip()
 
+# MongoDB Configuration
+MONGODB_URL: str = os.getenv("MONGODB_URL", "mongodb://localhost:27017")
+MONGODB_DB_NAME: str = os.getenv("MONGODB_DB_NAME", "hotelmate_IBE_Agentic_AI_chatbot")
+
 DATA_DIR: Path = BASE_DIR / "data" / "transcripts"
 DATA_DIR.mkdir(parents=True, exist_ok=True)

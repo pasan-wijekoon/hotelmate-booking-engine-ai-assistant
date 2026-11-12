@@ -1,9 +1,12 @@
 import logging
+from contextlib import asynccontextmanager
 import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.config import ALLOWED_ORIGINS, HOST, PORT
+from backend.db.database import connect_to_mongo, close_mongo_connection, db_manager
+from backend.db.indexes import create_indexes
 from backend.api.transcript_routes import router as transcript_router
 from backend.api.control_panel_auth_routes import router as control_panel_auth_router
 from backend.api.control_panel_hotel_routes import router as control_panel_hotel_router
@@ -14,10 +17,23 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup: Connect to MongoDB and initialize indexes
+    await connect_to_mongo()
+    if db_manager.db is not None:
+        await create_indexes(db_manager.db)
+    yield
+    # Shutdown: Close database connection
+    await close_mongo_connection()
+
+
 app = FastAPI(
     title="HotelMate AI Assistant API",
     description="Backend API for HotelMate Booking Engine AI Assistant",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan,
 )
 
 # CORS setup
