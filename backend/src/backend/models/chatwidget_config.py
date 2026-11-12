@@ -10,6 +10,21 @@ class WidgetTheme(BaseModel):
     soft_surface_color: str = Field(default="#eef3f6", description="Soft surface color, CSS --mist")
     border_color: str = Field(default="#d8e2e8", description="Border color, CSS --line")
     link_color: str = Field(default="#00709f", description="Link color, CSS --link")
+    surface_color: str = Field(default="#ffffff")
+    input_border_color: str = Field(default="#b9c8d2")
+    placeholder_color: str = Field(default="#74868f")
+    hover_surface_color: str = Field(default="#e6f7fe")
+    selected_surface_color: str = Field(default="#eaf8fe")
+    selected_border_color: str = Field(default="#bfe9fa")
+    scrollbar_color: str = Field(default="#b7c7d1")
+    scrollbar_hover_color: str = Field(default="#93aab8")
+    scrollbar_active_color: str = Field(default="#6f8a99")
+    danger_color: str = Field(default="#b3261e")
+    danger_surface_color: str = Field(default="#fdf2f2")
+    send_button_text_color: str = Field(default="#ffffff")
+    send_button_hover_color: str = Field(default="#008ec3")
+    shadow_color: str = Field(default="#0d2b3b")
+    overlay_color: str = Field(default="#0d2b3b")
 
 
 class RecommendationChip(BaseModel):
@@ -24,8 +39,13 @@ class ChatWidgetConfig(MongoBaseModel):
         default=None,
         description="Hotel ID. Null marks the platform default document",
     )
+    hotel_name: str = Field(default="", max_length=120)
     logo_url: Optional[str] = Field(default=None, description="URL of the hotel logo")
     theme: WidgetTheme = Field(default_factory=WidgetTheme)
+    greeting: str = Field(
+        default="Hi, I can help with room availability, rates, bookings and hotel policies. What do you need?",
+        max_length=300,
+    )
     chips: list[RecommendationChip] = Field(default_factory=list)
 
 
