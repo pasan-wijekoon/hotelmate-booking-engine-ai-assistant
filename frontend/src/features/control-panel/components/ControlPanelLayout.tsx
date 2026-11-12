@@ -6,9 +6,9 @@ import '../styles/control-panel.css';
 
 const NAVIGATION_ITEMS = [
   { label: 'Overview', to: '/control-panel/dashboard' },
-  { label: 'Hotel Information', to: '/control-panel/hotel-information' },
-  { label: 'Chat Sessions', to: '/control-panel/chat-sessions' },
   { label: 'Widget Configuration', to: '/control-panel/widget-configuration' },
+  { label: 'Chat Sessions', to: '/control-panel/chat-sessions' },
+  { label: 'Hotel Information', to: '/control-panel/hotel-information' },
 ];
 
 export function ControlPanelLayout() {
