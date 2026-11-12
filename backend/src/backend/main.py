@@ -10,6 +10,7 @@ from backend.db.indexes import create_indexes
 from backend.api.transcript_routes import router as transcript_router
 from backend.api.control_panel_auth_routes import router as control_panel_auth_router
 from backend.api.control_panel_hotel_routes import router as control_panel_hotel_router
+from backend.api.chat_session_routes import router as chat_session_router
 
 logging.basicConfig(
     level=logging.INFO,
@@ -49,6 +50,7 @@ app.add_middleware(
 app.include_router(transcript_router)
 app.include_router(control_panel_auth_router)
 app.include_router(control_panel_hotel_router)
+app.include_router(chat_session_router)
 
 
 def main() -> None:
