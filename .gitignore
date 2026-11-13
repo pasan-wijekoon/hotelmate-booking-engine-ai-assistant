@@ -81,6 +81,7 @@ backend/MANIFEST
 # Virtual environments
 backend/.venv/
 backend/venv/
+backend/experiments/agents/.venv/
 backend/venv.bak/
 backend/env/
 backend/env.bak/
