@@ -26,3 +26,6 @@ MONGODB_DB_NAME: str = os.getenv("MONGODB_DB_NAME", "hotelmate_IBE_Agentic_AI_ch
 
 DATA_DIR: Path = BASE_DIR / "data" / "transcripts"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+
+HOTEL_INFORMATION_UPLOAD_DIR: Path = BASE_DIR / "data" / "hotel_information_uploads"

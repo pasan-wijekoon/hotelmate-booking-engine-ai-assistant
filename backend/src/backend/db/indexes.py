@@ -57,6 +57,14 @@ INDEX_DEFINITIONS: dict[str, list[IndexModel]] = {
             name="idx_audit_logs_hotel_created_at_desc",
         ),
     ],
+
+    # 6. hotel_information: Hotel-scoped source list
+    "hotel_information": [
+        IndexModel(
+            [("hotel_id", ASCENDING), ("created_at", DESCENDING)],
+            name="idx_hotel_information_hotel_created_at_desc",
+        ),
+    ],
 }
 
 
