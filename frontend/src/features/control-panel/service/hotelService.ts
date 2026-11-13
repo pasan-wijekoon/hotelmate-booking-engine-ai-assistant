@@ -1,8 +1,4 @@
-const BACKEND_API_BASE_URL = (
-  import.meta.env.VITE_BACKEND_API_BASE_URL
-  || import.meta.env.VITE_BACKEND_API_URL
-  || 'http://localhost:8000'
-).replace(/\/+$/, '');
+const PMS_API_BASE_URL = (import.meta.env.VITE_PMS_API_BASE_URL || '').replace(/\/+$/, '');
 
 export interface HotelSummary {
   hotelID: number;
@@ -10,7 +6,11 @@ export interface HotelSummary {
 }
 
 export async function getLoggedUserHotels(accessToken: string): Promise<HotelSummary[]> {
-  const response = await fetch(`${BACKEND_API_BASE_URL}/api/control-panel/hotels/logged-user`, {
+  if (!PMS_API_BASE_URL) {
+    throw new Error('The PMS API URL is not configured.');
+  }
+
+  const response = await fetch(`${PMS_API_BASE_URL}/api/hotel/logged-user-hotels`, {
     headers: {
       Accept: 'application/json',
       Authorization: `Bearer ${accessToken}`,
