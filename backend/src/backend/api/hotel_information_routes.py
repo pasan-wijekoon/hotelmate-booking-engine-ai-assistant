@@ -9,9 +9,9 @@ from bson import ObjectId
 from fastapi import APIRouter, File, Form, Header, HTTPException, Path as ApiPath, UploadFile
 from pydantic import BaseModel
 
-from backend.api.control_panel_hotel_routes import fetch_logged_user_hotels
 from backend.config import BASE_DIR, HOTEL_INFORMATION_UPLOAD_DIR
 from backend.db.database import db_manager
+from backend.service.pms_hotel_service import fetch_logged_user_hotels
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/control-panel/hotels", tags=["Control Panel Hotel Information"])

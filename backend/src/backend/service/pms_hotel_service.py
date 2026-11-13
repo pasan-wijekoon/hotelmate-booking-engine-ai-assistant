@@ -1,9 +1,7 @@
 import httpx
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import HTTPException
 
 from backend.config import PMS_API_BASE_URL
-
-router = APIRouter(prefix="/api/control-panel/hotels", tags=["Control Panel Hotels"])
 
 
 async def fetch_logged_user_hotels(
@@ -42,10 +40,3 @@ async def fetch_logged_user_hotels(
         raise HTTPException(status_code=502, detail="HotelMate PMS returned an invalid hotel list.")
 
     return hotels
-
-
-@router.get("/logged-user")
-async def get_logged_user_hotels(
-    authorization: str | None = Header(default=None),
-) -> list[dict[str, object]]:
-    return await fetch_logged_user_hotels(authorization)

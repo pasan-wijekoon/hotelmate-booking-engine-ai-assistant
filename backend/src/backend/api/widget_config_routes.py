@@ -3,9 +3,9 @@ from typing import Annotated
 from fastapi import APIRouter, Header, HTTPException, Path
 from pydantic import BaseModel, Field
 
-from backend.api.control_panel_hotel_routes import fetch_logged_user_hotels
 from backend.db.database import db_manager
 from backend.models.chatwidget_config import RecommendationChip
+from backend.service.pms_hotel_service import fetch_logged_user_hotels
 
 router = APIRouter(prefix="/api/widget-config", tags=["Widget Configuration"])
 
