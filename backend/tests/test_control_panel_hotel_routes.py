@@ -1,14 +1,17 @@
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from backend.api import control_panel_hotel_routes
 from backend.main import app
+from backend.service import pms_hotel_service
 
 client = TestClient(app)
 
 
-def test_logged_user_hotels_forwards_bearer_token(monkeypatch):
+@pytest.mark.asyncio
+async def test_fetch_logged_user_hotels_forwards_bearer_token(monkeypatch):
     response = MagicMock()
     response.status_code = 200
     response.is_success = True
@@ -26,16 +29,12 @@ def test_logged_user_hotels_forwards_bearer_token(monkeypatch):
         async def __aexit__(self, exc_type, exc, traceback):
             return None
 
-    monkeypatch.setattr(control_panel_hotel_routes, "PMS_API_BASE_URL", "https://pms.example")
-    monkeypatch.setattr(control_panel_hotel_routes.httpx, "AsyncClient", MockAsyncClient)
+    monkeypatch.setattr(pms_hotel_service, "PMS_API_BASE_URL", "https://pms.example")
+    monkeypatch.setattr(pms_hotel_service.httpx, "AsyncClient", MockAsyncClient)
 
-    result = client.get(
-        "/api/control-panel/hotels/logged-user",
-        headers={"Authorization": "Bearer access.jwt.token"},
-    )
+    result = await pms_hotel_service.fetch_logged_user_hotels("Bearer access.jwt.token")
 
-    assert result.status_code == 200
-    assert result.json() == [{"hotelID": 12, "hotelName": "Harbor Hotel"}]
+    assert result == [{"hotelID": 12, "hotelName": "Harbor Hotel"}]
     get.assert_awaited_once_with(
         "https://pms.example/api/hotel/logged-user-hotels",
         headers={
@@ -45,7 +44,15 @@ def test_logged_user_hotels_forwards_bearer_token(monkeypatch):
     )
 
 
-def test_logged_user_hotels_requires_bearer_token():
+@pytest.mark.asyncio
+async def test_fetch_logged_user_hotels_requires_bearer_token():
+    with pytest.raises(HTTPException) as exception:
+        await pms_hotel_service.fetch_logged_user_hotels(None)
+
+    assert exception.value.status_code == 401
+
+
+def test_logged_user_hotels_backend_route_is_removed():
     result = client.get("/api/control-panel/hotels/logged-user")
 
-    assert result.status_code == 401
+    assert result.status_code == 404
