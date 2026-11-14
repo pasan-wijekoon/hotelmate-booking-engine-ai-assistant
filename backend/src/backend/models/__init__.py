@@ -17,6 +17,13 @@ from backend.models.chat_session import (
     ChatSessionResponse,
 )
 
+from backend.models.agent import (
+    AgentType,
+    AgentStatus,
+    ToolApprovalStatus,
+    AgentTool,
+    Agent,
+)
 
 
 __all__ = [
@@ -34,4 +41,9 @@ __all__ = [
     "ChatSessionCreate",
     "ChatMessageCreate",
     "ChatSessionResponse",
+    "AgentType",
+    "AgentStatus",
+    "ToolApprovalStatus",
+    "AgentTool",
+    "Agent",
 ]
