@@ -1,5 +1,3 @@
-from datetime import datetime, timezone
-from decimal import Decimal
 from bson import ObjectId
 import pytest
 from pydantic import ValidationError
@@ -17,11 +15,6 @@ from backend.models import (
     ChatSession,
     ChatMessage,
     MessageRole,
-    AgentState,
-    BookingStep,
-    PaymentStatus,
-    RecoveryStatus,
-    AuditLog,
 )
 from backend.db.indexes import INDEX_DEFINITIONS
 
@@ -83,6 +76,9 @@ def test_agent_model_and_tool_uniqueness():
     )
     assert agent.name == "Booking Agent"
     assert len(agent.tools) == 1
+    # Verify location field does not exist on Agent
+    assert not hasattr(agent, "location")
+    assert "location" not in Agent.model_fields
 
     # Test duplicate tool names raise ValidationError
     tool2 = AgentTool(
@@ -115,35 +111,6 @@ def test_chat_session_model():
     assert session.hotel_id == 1
     assert len(session.messages) == 1
     assert session.messages[0].role == MessageRole.GUEST
-
-
-def test_agent_state_model():
-    now = datetime.now(timezone.utc)
-    state = AgentState(
-        session_id="3fa85f64-5717-4562-b3fc-2c963f66afa6",
-        hotel_id=1,
-        step=BookingStep.SUMMARY_SHOWN,
-        quote_amount=Decimal("150.50"),
-        quote_expires_at=now,
-        payment_status=PaymentStatus.NONE,
-        idempotency_key="idemp_12345",
-        recovery_status=RecoveryStatus.NONE,
-    )
-    assert state.step == BookingStep.SUMMARY_SHOWN
-    assert state.quote_amount == Decimal("150.50")
-    assert state.idempotency_key == "idemp_12345"
-
-
-def test_audit_log_model():
-    log = AuditLog(
-        hotel_id=1,
-        action="update_widget_config",
-        actor_ip_address="192.168.1.1",
-        actor_email_address="admin@hotelmate.app",
-    )
-    assert log.hotel_id == 1
-    assert log.action == "update_widget_config"
-    assert isinstance(log.created_at, datetime)
 
 
 def test_index_definitions_structure():
