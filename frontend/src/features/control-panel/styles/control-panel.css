@@ -705,6 +705,29 @@
   gap: 8px;
 }
 
+.hotel-source-index {
+  min-height: 34px;
+  padding: 0 12px;
+}
+
+.hotel-source-index-status {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.hotel-source-index-status-indexed {
+  color: #236a45;
+}
+
+.hotel-source-index-status-failed {
+  color: #a52e28;
+}
+
+.hotel-source-index-status-indexing {
+  color: #805500;
+}
+
 .hotel-source-delete {
   min-height: 34px;
   padding: 0 12px;

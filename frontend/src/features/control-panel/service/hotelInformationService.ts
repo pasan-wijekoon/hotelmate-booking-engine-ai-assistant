@@ -13,6 +13,7 @@ export interface HotelInformationSource {
   sizeBytes: number;
   uploadedAt: string;
   status: 'draft' | 'approved';
+  indexingStatus: 'not_indexed' | 'indexing' | 'indexed' | 'failed';
 }
 
 function isHotelInformationSource(value: unknown): value is HotelInformationSource {
@@ -35,6 +36,13 @@ function isHotelInformationSource(value: unknown): value is HotelInformationSour
     && typeof value.uploadedAt === 'string'
     && 'status' in value
     && (value.status === 'draft' || value.status === 'approved')
+    && 'indexingStatus' in value
+    && (
+      value.indexingStatus === 'not_indexed'
+      || value.indexingStatus === 'indexing'
+      || value.indexingStatus === 'indexed'
+      || value.indexingStatus === 'failed'
+    )
   );
 }
 
@@ -118,6 +126,30 @@ export async function updateHotelInformationSourceStatus(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ status }),
+    },
+  );
+
+  if (!response.ok) throw new Error(await getErrorMessage(response));
+  const result: unknown = await response.json();
+  if (!isHotelInformationSource(result)) {
+    throw new Error('The backend returned invalid hotel source metadata.');
+  }
+  return result;
+}
+
+export async function indexHotelInformationSource(
+  hotelID: number,
+  accessToken: string,
+  sourceID: string,
+): Promise<HotelInformationSource> {
+  const response = await fetch(
+    `${BACKEND_API_BASE_URL}/api/control-panel/hotels/${hotelID}/sources/${sourceID}/index`,
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
     },
   );
 

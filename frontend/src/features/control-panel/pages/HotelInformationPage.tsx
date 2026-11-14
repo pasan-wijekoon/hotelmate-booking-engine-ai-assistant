@@ -3,6 +3,7 @@ import { useHotelContext } from '../context/HotelContext';
 import {
   deleteHotelInformationSource,
   getHotelInformationSources,
+  indexHotelInformationSource,
   updateHotelInformationSourceStatus,
   uploadHotelInformationSource,
 } from '../service/hotelInformationService';
@@ -40,6 +41,7 @@ export function HotelInformationPage() {
   const [sourceName, setSourceName] = useState('');
   const [language, setLanguage] = useState<(typeof LANGUAGES)[number]['value']>('en');
   const [isUploading, setIsUploading] = useState(false);
+  const [indexingSourceIDs, setIndexingSourceIDs] = useState<Set<string>>(new Set());
   const [updatingSourceIDs, setUpdatingSourceIDs] = useState<Set<string>>(new Set());
   const [deletingSourceIDs, setDeletingSourceIDs] = useState<Set<string>>(new Set());
   const [errorMessage, setErrorMessage] = useState('');
@@ -157,6 +159,44 @@ export function HotelInformationPage() {
       setUpdatingSourceIDs((currentIDs) => {
         const nextIDs = new Set(currentIDs);
         nextIDs.delete(sourceID);
+        return nextIDs;
+      });
+    }
+  }
+
+  async function handleIndexSource(source: HotelInformationSource) {
+    if (!selectedHotel || source.status !== 'approved') return;
+    const currentAccessToken = getControlPanelTokens()?.accessToken;
+    if (!currentAccessToken) {
+      setErrorMessage('Sign in again to index a hotel information source.');
+      return;
+    }
+
+    setIndexingSourceIDs((currentIDs) => new Set(currentIDs).add(source.id));
+    setSources((currentSources) => currentSources.map(
+      (item) => item.id === source.id ? { ...item, indexingStatus: 'indexing' } : item,
+    ));
+    setErrorMessage('');
+    setSuccessMessage('');
+    try {
+      const indexedSource = await indexHotelInformationSource(
+        selectedHotel.hotelID,
+        currentAccessToken,
+        source.id,
+      );
+      setSources((currentSources) => currentSources.map(
+        (item) => item.id === source.id ? indexedSource : item,
+      ));
+      setSuccessMessage(`"${source.name}" was indexed successfully.`);
+    } catch (error: unknown) {
+      setSources((currentSources) => currentSources.map(
+        (item) => item.id === source.id ? { ...item, indexingStatus: 'failed' } : item,
+      ));
+      setErrorMessage(error instanceof Error ? error.message : 'Could not index the source.');
+    } finally {
+      setIndexingSourceIDs((currentIDs) => {
+        const nextIDs = new Set(currentIDs);
+        nextIDs.delete(source.id);
         return nextIDs;
       });
     }
@@ -300,6 +340,11 @@ export function HotelInformationPage() {
                   <span>{source.fileName} · {LANGUAGES.find((item) => item.value === source.language)?.label ?? source.language}</span>
                   <span>{source.fileType.toUpperCase()} · {formatFileSize(source.sizeBytes)}</span>
                   <span>Uploaded {formatUploadedAt(source.uploadedAt)}</span>
+                  <span className={`hotel-source-index-status hotel-source-index-status-${source.indexingStatus}`}>
+                    {source.indexingStatus === 'indexing'
+                      ? 'Indexing…'
+                      : `Index: ${source.indexingStatus.replace('_', ' ')}`}
+                  </span>
                 </div>
                 <div className="hotel-source-actions">
                   <label className="hotel-source-status-control">
@@ -313,7 +358,11 @@ export function HotelInformationPage() {
                           event.target.value as HotelInformationSource['status'],
                         );
                       }}
-                      disabled={updatingSourceIDs.has(source.id) || deletingSourceIDs.has(source.id)}
+                      disabled={
+                        indexingSourceIDs.has(source.id)
+                        || updatingSourceIDs.has(source.id)
+                        || deletingSourceIDs.has(source.id)
+                      }
                     >
                       {SOURCE_STATUSES.map((status) => (
                         <option value={status.value} key={status.value}>{status.label}</option>
@@ -322,9 +371,29 @@ export function HotelInformationPage() {
                   </label>
                   <button
                     type="button"
+                    className="wc-btn-secondary hotel-source-index"
+                    onClick={() => { void handleIndexSource(source); }}
+                    disabled={
+                      source.status !== 'approved'
+                      || indexingSourceIDs.has(source.id)
+                      || updatingSourceIDs.has(source.id)
+                      || deletingSourceIDs.has(source.id)
+                    }
+                    aria-label={`${source.indexingStatus === 'indexed' ? 'Re-index' : 'Index'} ${source.name}`}
+                  >
+                    {indexingSourceIDs.has(source.id)
+                      ? 'Indexing…'
+                      : source.indexingStatus === 'indexed' ? 'Re-index' : 'Index'}
+                  </button>
+                  <button
+                    type="button"
                     className="wc-btn-secondary hotel-source-delete"
                     onClick={() => { void handleDeleteSource(source); }}
-                    disabled={updatingSourceIDs.has(source.id) || deletingSourceIDs.has(source.id)}
+                    disabled={
+                      indexingSourceIDs.has(source.id)
+                      || updatingSourceIDs.has(source.id)
+                      || deletingSourceIDs.has(source.id)
+                    }
                     aria-label={`Delete ${source.name}`}
                   >
                     {deletingSourceIDs.has(source.id) ? 'Deleting…' : 'Delete'}
@@ -334,7 +403,7 @@ export function HotelInformationPage() {
             ))}
           </ul>
         )}
-        <p className="wc-hint">Status changes update source metadata only; they do not publish or index content.</p>
+        <p className="wc-hint">Only approved sources can be indexed. Changing an indexed source back to draft removes it from the vector index.</p>
       </section>
     </>
   );
