@@ -86,3 +86,63 @@ def test_list_default_agents_success(monkeypatch):
     assert booking_agent["agent_type"] == "default"
     assert len(booking_agent["tools"]) == 1
     assert booking_agent["tools"][0]["tool_name"] == "create_booking"
+
+
+def test_list_specialized_agents_unauthorized():
+    response = client.get("/api/control-panel/agents/specialized")
+    assert response.status_code == 401
+
+
+def test_list_specialized_agents_success(monkeypatch):
+    collection = MagicMock()
+    cursor = MagicMock()
+    cursor.sort.return_value = cursor
+
+    db_agents = [
+        {
+            "_id": "mock_spec_1",
+            "hotel_id": 42,
+            "agent_type": "specialized",
+            "name": "Spa Concierge Agent",
+            "description": "Handles wellness appointments for guests.",
+            "instructions": "Help guests schedule spa treatments.",
+            "status": "live",
+            "tools": [
+                {
+                    "tool_name": "book_spa_treatment",
+                    "tool_description": "Books spa appointment in spa system",
+                    "function_location": "backend.tools.spa.book_treatment",
+                    "approval_status": "approved",
+                }
+            ],
+        }
+    ]
+
+    cursor.to_list = AsyncMock(return_value=db_agents)
+    collection.find.return_value = cursor
+
+    mock_db = {"agents": collection}
+    monkeypatch.setattr(agent_routes.db_manager, "db", mock_db)
+    monkeypatch.setattr(
+        agent_routes,
+        "fetch_logged_user_hotels",
+        AsyncMock(return_value=[{"hotelID": 42, "hotelName": "Resort & Spa"}]),
+    )
+
+    response = client.get(
+        "/api/control-panel/agents/specialized?hotel_id=42",
+        headers={"Authorization": "Bearer mock-token-123"},
+    )
+    assert response.status_code == 200
+
+    collection.find.assert_called_once_with({"agent_type": "specialized", "hotel_id": 42})
+
+    data = response.json()
+    assert len(data) == 1
+    agent = data[0]
+    assert agent["name"] == "Spa Concierge Agent"
+    assert agent["agent_type"] == "specialized"
+    assert agent["hotel_id"] == 42
+    assert len(agent["tools"]) == 1
+    assert agent["tools"][0]["tool_name"] == "book_spa_treatment"
+
