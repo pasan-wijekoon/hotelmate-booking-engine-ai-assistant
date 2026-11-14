@@ -85,10 +85,9 @@ One document per agent. It holds the eight main agents (shipped by platform rele
 | `name` | String | Unique within the hotel |
 | `description` | String | Maximum 500 characters. Agents read it to choose who to hand a task to |
 | `instructions` | String | |
-| `location` | String \| null | Module path of the agent code, for example `agents.booking`. Null for specialized agents |
 | `status` | String | Suggested values: `draft` \| `live` \| `off` |
 | `tools` | Array of Object (embedded) | The tools this agent may call |
-| `tools[].tool_name` | String | The Python function name. Unique within the agent (checked by the app) |
+| `tools[].tool_name` | String | The Python function name. Unique within the agent (checked by the model validator) |
 | `tools[].tool_description` | String | Required. Agents read it to decide whether to use the tool |
 | `tools[].function_location` | String | Module path of the function, for example `tools.pms.check_availability` |
 | `tools[].approval_status` | String | `draft` \| `tested` \| `approved`. Only approved tools run |
