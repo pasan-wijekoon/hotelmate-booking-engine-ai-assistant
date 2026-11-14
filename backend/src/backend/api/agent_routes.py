@@ -1,10 +1,13 @@
 import logging
 from typing import Any
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Query
 
 from backend.db.database import db_manager
 from backend.service.pms_hotel_service import fetch_logged_user_hotels
-from backend.service.agent_service import get_default_agents_from_db
+from backend.service.agent_service import (
+    get_default_agents_from_db,
+    get_specialized_agents_from_db,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -52,3 +55,22 @@ async def list_default_agents(
     collection = _get_collection()
     agents = await get_default_agents_from_db(collection)
     return [_serialize_agent(agent) for agent in agents]
+
+
+@router.get("/specialized")
+async def list_specialized_agents(
+    hotel_id: int | None = Query(default=None, description="Filter by hotel ID"),
+    authorization: str | None = Header(default=None),
+) -> list[dict[str, Any]]:
+    """
+    Returns specialized agents queried directly from database where agent_type is 'specialized'.
+    Optionally filtered by hotel_id.
+    Requires authenticated control panel user.
+    """
+    # Verifies that the bearer token is valid by authenticating with PMS
+    await fetch_logged_user_hotels(authorization)
+
+    collection = _get_collection()
+    agents = await get_specialized_agents_from_db(collection, hotel_id=hotel_id)
+    return [_serialize_agent(agent) for agent in agents]
+
