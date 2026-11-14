@@ -18,7 +18,7 @@ const NAVIGATION_ITEMS: NavItem[] = [
   {
     label: 'Agents',
     children: [
-      { label: 'Main Agents', to: '/control-panel/agents/main' },
+      { label: 'Default Agents', to: '/control-panel/agents/main' },
       { label: 'Specialized Agents', to: '/control-panel/agents/specialized' },
     ],
   },
