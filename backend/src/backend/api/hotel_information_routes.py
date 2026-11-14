@@ -9,8 +9,14 @@ from bson import ObjectId
 from fastapi import APIRouter, File, Form, Header, HTTPException, Path as ApiPath, UploadFile
 from pydantic import BaseModel
 
-from backend.config import BASE_DIR, HOTEL_INFORMATION_UPLOAD_DIR
+from backend.config import (
+    BASE_DIR,
+    LEGACY_HOTEL_INFORMATION_UPLOAD_DIR,
+    HOTEL_INFORMATION_UPLOAD_DIR,
+    OLLAMA_EMBEDDING_MODEL,
+)
 from backend.db.database import db_manager
+from backend.rag.indexer import delete_source_vectors, index_source
 from backend.service.pms_hotel_service import fetch_logged_user_hotels
 
 logger = logging.getLogger(__name__)
@@ -19,6 +25,7 @@ router = APIRouter(prefix="/api/control-panel/hotels", tags=["Control Panel Hote
 MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024
 ALLOWED_EXTENSIONS = {".pdf", ".docx", ".txt", ".csv", ".md", ".markdown"}
 SourceStatus = Literal["draft", "approved"]
+IndexingStatus = Literal["not_indexed", "indexing", "indexed", "failed"]
 
 
 class HotelInformationSource(BaseModel):
@@ -30,6 +37,7 @@ class HotelInformationSource(BaseModel):
     sizeBytes: int
     uploadedAt: datetime
     status: SourceStatus
+    indexingStatus: IndexingStatus = "not_indexed"
 
 
 class SourceStatusUpdate(BaseModel):
@@ -57,6 +65,7 @@ def _safe_file_name(file_name: str | None) -> str:
 
 def _serialize_source(document: dict) -> HotelInformationSource:
     file_metadata = document.get("file") or {}
+    indexing = document.get("indexing") or {}
     return HotelInformationSource(
         id=str(document["_id"]),
         name=document["name"],
@@ -66,7 +75,42 @@ def _serialize_source(document: dict) -> HotelInformationSource:
         sizeBytes=file_metadata["size_bytes"],
         uploadedAt=file_metadata["uploaded_at"],
         status=document["status"],
+        indexingStatus=indexing.get("status", "not_indexed"),
     )
+
+
+def _resolve_source_file(file_metadata: dict) -> Path:
+    stored_path = file_metadata.get("file_path")
+    if not isinstance(stored_path, str) or not stored_path:
+        raise HTTPException(status_code=500, detail="Stored source file metadata is invalid.")
+
+    storage_root = HOTEL_INFORMATION_UPLOAD_DIR.resolve()
+    if file_metadata.get("storage_version") == 2:
+        file_path = (storage_root / stored_path).resolve()
+        try:
+            file_path.relative_to(storage_root)
+        except ValueError as exc:
+            raise HTTPException(status_code=500, detail="Stored source file path is invalid.") from exc
+        return file_path
+
+    file_path = (BASE_DIR / stored_path).resolve()
+    legacy_root = LEGACY_HOTEL_INFORMATION_UPLOAD_DIR.resolve()
+    try:
+        legacy_relative_path = file_path.relative_to(legacy_root)
+    except ValueError:
+        legacy_relative_path = None
+
+    if legacy_relative_path is not None:
+        shared_file_path = (storage_root / legacy_relative_path).resolve()
+        if shared_file_path.is_file():
+            return shared_file_path
+        return file_path
+
+    try:
+        file_path.relative_to(storage_root)
+    except ValueError as exc:
+        raise HTTPException(status_code=500, detail="Stored source file path is invalid.") from exc
+    return file_path
 
 
 @router.get("/{hotel_id}/sources", response_model=list[HotelInformationSource])
@@ -92,17 +136,138 @@ async def update_hotel_information_source_status(
         raise HTTPException(status_code=404, detail="Hotel information source not found.")
 
     collection = _get_collection()
+    query = {"_id": ObjectId(source_id), "hotel_id": hotel_id}
+    if payload.status == "draft":
+        query["indexing.status"] = {"$ne": "indexing"}
     result = await collection.update_one(
-        {"_id": ObjectId(source_id), "hotel_id": hotel_id},
-        {"$set": {"status": payload.status, "updated_at": datetime.now(timezone.utc)}},
+        query,
+        {"$set": {
+            "status": payload.status,
+            "updated_at": datetime.now(timezone.utc),
+            **({"indexing.status": "not_indexed"} if payload.status == "draft" else {}),
+        }},
     )
     if not result.matched_count:
+        if payload.status == "draft":
+            document = await collection.find_one({"_id": ObjectId(source_id), "hotel_id": hotel_id})
+            if document is not None and (document.get("indexing") or {}).get("status") == "indexing":
+                raise HTTPException(status_code=409, detail="This source is currently being indexed.")
         raise HTTPException(status_code=404, detail="Hotel information source not found.")
 
     document = await collection.find_one({"_id": ObjectId(source_id), "hotel_id": hotel_id})
     if document is None:
         raise HTTPException(status_code=404, detail="Hotel information source not found.")
+    if payload.status == "draft":
+        try:
+            await asyncio.to_thread(delete_source_vectors, hotel_id, source_id)
+        except Exception as exc:
+            logger.exception("Could not remove vectors for hotel information source %s", source_id)
+            raise HTTPException(
+                status_code=500,
+                detail="Could not remove the source from the knowledge index.",
+            ) from exc
     return _serialize_source(document)
+
+
+@router.post("/{hotel_id}/sources/{source_id}/index", response_model=HotelInformationSource)
+async def index_hotel_information_source(
+    hotel_id: Annotated[int, ApiPath(gt=0)],
+    source_id: str,
+    authorization: str | None = Header(default=None),
+) -> HotelInformationSource:
+    await _require_hotel_access(hotel_id, authorization)
+    if not ObjectId.is_valid(source_id):
+        raise HTTPException(status_code=404, detail="Hotel information source not found.")
+
+    collection = _get_collection()
+    query = {"_id": ObjectId(source_id), "hotel_id": hotel_id}
+    document = await collection.find_one(query)
+    if document is None:
+        raise HTTPException(status_code=404, detail="Hotel information source not found.")
+    if (document.get("indexing") or {}).get("status") == "indexing":
+        raise HTTPException(status_code=409, detail="This source is already being indexed.")
+    if document.get("status") != "approved":
+        raise HTTPException(status_code=409, detail="Only approved sources can be indexed.")
+
+    file_path = _resolve_source_file(document.get("file") or {})
+    if not file_path.is_file():
+        await collection.update_one(
+            query,
+            {"$set": {
+                "indexing.status": "failed",
+                "indexing.error": "The stored source file is missing. Re-upload it before indexing.",
+                "updated_at": datetime.now(timezone.utc),
+            }},
+        )
+        raise HTTPException(
+            status_code=409,
+            detail="The stored source file is missing. Re-upload it before indexing.",
+        )
+
+    now = datetime.now(timezone.utc)
+    claim = await collection.update_one(
+        {
+            **query,
+            "status": "approved",
+            "indexing.status": {"$ne": "indexing"},
+            "deleting": {"$ne": True},
+        },
+        {"$set": {"indexing.status": "indexing", "indexing.error": None, "updated_at": now}},
+    )
+    if not claim.matched_count:
+        raise HTTPException(status_code=409, detail="This source is no longer available for indexing.")
+
+    try:
+        chunk_count = await asyncio.to_thread(
+            index_source,
+            file_path,
+            hotel_id,
+            source_id,
+            document["name"],
+            document["language"],
+        )
+    except FileNotFoundError as exc:
+        detail = "The stored source file is missing. Re-upload it before indexing."
+        logger.exception("Source file disappeared while indexing hotel information source %s", source_id)
+        await collection.update_one(
+            query,
+            {"$set": {
+                "indexing.status": "failed",
+                "indexing.error": detail,
+                "updated_at": datetime.now(timezone.utc),
+            }},
+        )
+        raise HTTPException(status_code=409, detail=detail) from exc
+    except Exception as exc:
+        logger.exception("Could not index hotel information source %s", source_id)
+        await collection.update_one(
+            query,
+            {"$set": {
+                "indexing.status": "failed",
+                "indexing.error": "Check the source file and local Ollama service, then retry.",
+                "updated_at": datetime.now(timezone.utc),
+            }},
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="Could not index the source. Check the source file and local Ollama service, then retry.",
+        ) from exc
+
+    await collection.update_one(
+        query,
+        {"$set": {
+            "indexing.status": "indexed",
+            "indexing.chunk_count": chunk_count,
+            "indexing.model": OLLAMA_EMBEDDING_MODEL,
+            "indexing.indexed_at": datetime.now(timezone.utc),
+            "indexing.error": None,
+            "updated_at": datetime.now(timezone.utc),
+        }},
+    )
+    indexed_document = await collection.find_one(query)
+    if indexed_document is None:
+        raise HTTPException(status_code=404, detail="Hotel information source not found.")
+    return _serialize_source(indexed_document)
 
 
 @router.delete("/{hotel_id}/sources/{source_id}", status_code=204)
@@ -120,24 +285,33 @@ async def delete_hotel_information_source(
     document = await collection.find_one(query)
     if document is None:
         raise HTTPException(status_code=404, detail="Hotel information source not found.")
+    if (document.get("indexing") or {}).get("status") == "indexing":
+        raise HTTPException(status_code=409, detail="This source is currently being indexed.")
 
-    stored_path = (document.get("file") or {}).get("file_path")
-    if not isinstance(stored_path, str) or not stored_path:
-        raise HTTPException(status_code=500, detail="Stored source file metadata is invalid.")
-    file_path = (BASE_DIR / stored_path).resolve()
-    storage_root = HOTEL_INFORMATION_UPLOAD_DIR.resolve()
-    try:
-        file_path.relative_to(storage_root)
-    except ValueError as exc:
-        raise HTTPException(status_code=500, detail="Stored source file path is invalid.") from exc
+    file_path = _resolve_source_file(document.get("file") or {})
 
+    claim = await collection.update_one(
+        {
+            **query,
+            "indexing.status": {"$ne": "indexing"},
+            "deleting": {"$ne": True},
+        },
+        {"$set": {"deleting": True, "updated_at": datetime.now(timezone.utc)}},
+    )
+    if not claim.matched_count:
+        raise HTTPException(status_code=409, detail="This source is currently being indexed or deleted.")
     try:
+        await asyncio.to_thread(delete_source_vectors, hotel_id, source_id)
         await asyncio.to_thread(file_path.unlink, missing_ok=True)
-    except OSError as exc:
-        logger.exception("Could not remove hotel information source file %s", file_path)
-        raise HTTPException(status_code=500, detail="Could not delete the source file.") from exc
+    except Exception as exc:
+        await collection.update_one(
+            {**query, "deleting": True},
+            {"$set": {"deleting": False, "updated_at": datetime.now(timezone.utc)}},
+        )
+        logger.exception("Could not remove hotel information source data %s", source_id)
+        raise HTTPException(status_code=500, detail="Could not delete the source and its indexed data.") from exc
 
-    result = await collection.delete_one(query)
+    result = await collection.delete_one({**query, "deleting": True})
     if not result.deleted_count:
         raise HTTPException(status_code=404, detail="Hotel information source not found.")
 
@@ -173,7 +347,7 @@ async def upload_hotel_information_source(
     stored_name = f"{object_id}{extension}"
     hotel_directory = HOTEL_INFORMATION_UPLOAD_DIR / str(hotel_id)
     file_path = hotel_directory / stored_name
-    relative_file_path = file_path.relative_to(BASE_DIR).as_posix()
+    relative_file_path = file_path.relative_to(HOTEL_INFORMATION_UPLOAD_DIR.resolve()).as_posix()
     uploaded_at = datetime.now(timezone.utc)
     file_type = extension.lstrip(".")
     if file_type == "markdown":
@@ -191,6 +365,7 @@ async def upload_hotel_information_source(
             "size_bytes": len(content),
             "sha256": hashlib.sha256(content).hexdigest(),
             "file_path": relative_file_path,
+            "storage_version": 2,
             "uploaded_at": uploaded_at,
         },
         "created_at": uploaded_at,
