@@ -46,3 +46,33 @@ export async function getDefaultAgents(accessToken: string): Promise<Agent[]> {
 
   return response.json();
 }
+
+export async function getSpecializedAgents(
+  accessToken: string,
+  hotelId?: number
+): Promise<Agent[]> {
+  const url = new URL(`${BACKEND_API_BASE_URL}/api/control-panel/agents/specialized`);
+  if (typeof hotelId === 'number') {
+    url.searchParams.set('hotel_id', String(hotelId));
+  }
+
+  const response = await fetch(url.toString(), {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      Accept: 'application/json',
+    },
+  });
+
+  if (response.status === 401) {
+    throw new Error('Your session has expired. Please sign in again.');
+  }
+
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => null);
+    throw new Error(errorBody?.detail || 'Failed to load specialized agents.');
+  }
+
+  return response.json();
+}
+
