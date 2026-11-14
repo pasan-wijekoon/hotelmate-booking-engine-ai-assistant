@@ -66,14 +66,9 @@ export function DefaultAgentsPage() {
 
   return (
     <>
-      <p className="eyebrow">SYSTEM AGENTS</p>
-      <h1>Default Agents</h1>
-      <p>
-        Default agents are system-managed worker agents fetched from the database.
-        These agents are release-managed and read-only.
-      </p>
-
       
+      <h1>Default Agents</h1>
+     
 
       {isLoading && <p role="status">Loading default agents…</p>}
       {errorMessage && <p role="alert" className="login-error">{errorMessage}</p>}
