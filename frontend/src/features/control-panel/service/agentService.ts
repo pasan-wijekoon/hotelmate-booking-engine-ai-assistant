@@ -100,3 +100,19 @@ export async function createSpecializedAgent(
   return response.json();
 }
 
+export async function updateSpecializedAgent(accessToken: string, agent: Agent): Promise<Agent> {
+  const response = await fetch(`${BACKEND_API_BASE_URL}/api/control-panel/agents/specialized/${agent.id}`, {
+    method: 'PUT', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ name: agent.name, description: agent.description, instructions: agent.instructions, status: agent.status, tools: agent.tools.map((t) => ({ tool_name: t.tool_name, tool_description: t.tool_description, file_name: t.function_location || `${t.tool_name}.py`, code_snippet: t.code_snippet || '', approval_status: t.approval_status })) }),
+  });
+  if (!response.ok) { const body = await response.json().catch(() => null); throw new Error(body?.detail || 'Failed to update agent.'); }
+  return response.json();
+}
+
+export async function deleteSpecializedAgent(accessToken: string, agentId: string): Promise<void> {
+  const response = await fetch(`${BACKEND_API_BASE_URL}/api/control-panel/agents/specialized/${agentId}`, {
+    method: 'DELETE', headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+  });
+  if (!response.ok) { const body = await response.json().catch(() => null); throw new Error(body?.detail || 'Failed to delete agent.'); }
+}
+

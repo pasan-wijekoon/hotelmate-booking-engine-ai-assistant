@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { createSpecializedAgent, getSpecializedAgents } from '../service/agentService';
+import { createSpecializedAgent, deleteSpecializedAgent, getSpecializedAgents, updateSpecializedAgent } from '../service/agentService';
 import type { Agent, NewAgentTool } from '../service/agentService';
 import { getControlPanelTokens } from '../utils/session';
 import { useHotelContext } from '../context/HotelContext';
@@ -21,10 +21,19 @@ export function SpecializedAgentsPage() {
   const [toolName, setToolName] = useState('');
   const [toolDescription, setToolDescription] = useState('');
   const [toolFile, setToolFile] = useState<File | null>(null);
+  const [editMode, setEditMode] = useState(false);
 
   const detailDialogRef = useRef<HTMLDialogElement>(null);
+  const toolDialogRef = useRef<HTMLDialogElement>(null);
   const accessToken = getControlPanelTokens()?.accessToken;
   const { selectedHotel, isLoading: isHotelLoading } = useHotelContext();
+
+  useEffect(() => {
+    const dialog = toolDialogRef.current;
+    if (!dialog) return;
+    if (toolOpen && !dialog.open) dialog.showModal();
+    if (!toolOpen && dialog.open) dialog.close();
+  }, [toolOpen]);
 
   useEffect(() => {
     let isCurrent = true;
@@ -116,6 +125,26 @@ export function SpecializedAgentsPage() {
     } catch (error) {
       setFormError(error instanceof Error ? error.message : 'Could not create agent.');
     } finally { setSaving(false); }
+  }
+
+  async function deleteAgent(agent: Agent) {
+    if (!accessToken || !agent.id || !window.confirm(`Delete ${agent.name}? This cannot be undone.`)) return;
+    try {
+      await deleteSpecializedAgent(accessToken, agent.id);
+      setAgents(items => items.filter(item => item.id !== agent.id));
+      if (selectedAgent?.id === agent.id) handleCloseDetails();
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Could not delete agent.');
+    }
+  }
+
+  async function addToolToSelected() {
+    if (!toolFile || !toolName.trim() || !toolDescription.trim() || !selectedAgent) return;
+    if (!toolFile.name.toLowerCase().endsWith('.py') || toolFile.size > 1024 * 1024) { setFormError('Choose a Python (.py) file no larger than 1 MB.'); return; }
+    const code_snippet = await toolFile.text();
+    if (!code_snippet.trim()) { setFormError('The Python file is empty.'); return; }
+    const updated = {...selectedAgent, tools: [...(selectedAgent.tools || []), {tool_name:toolName.trim(), tool_description:toolDescription.trim(), function_location:toolFile.name, code_snippet, approval_status:'draft' as const}]};
+    setSelectedAgent(updated); setToolName(''); setToolDescription(''); setToolFile(null); setToolOpen(false); setFormError(''); setEditMode(true);
   }
 
   const filteredAgents = agents.filter((agent) => {
@@ -239,6 +268,8 @@ export function SpecializedAgentsPage() {
                         >
                           View Details
                         </button>
+                        <button type="button" className="agent-view-btn" onClick={() => { setFormError(''); setEditMode(true); handleOpenDetails(agent); }}>Edit Agent</button>
+                        <button type="button" className="wc-btn-secondary" onClick={() => void deleteAgent(agent)}>Delete</button>
                       </td>
                     </tr>
                   ))
@@ -284,16 +315,49 @@ export function SpecializedAgentsPage() {
 
             <div className="agent-modal-body">
               <div>
+                <h3 className="agent-modal-section-title">Agent Name</h3>
+                {editMode ? (
+                  <input
+                    className="wc-input"
+                    aria-label="Agent name"
+                    required
+                    maxLength={120}
+                    value={selectedAgent.name}
+                    onChange={(e) => setSelectedAgent({ ...selectedAgent, name: e.target.value })}
+                  />
+                ) : <p className="agent-modal-text">{selectedAgent.name}</p>}
+              </div>
+              <div>
                 <h3 className="agent-modal-section-title">Description</h3>
-                <p className="agent-modal-text">{selectedAgent.description}</p>
+                {editMode ? (
+                  <textarea
+                    className="wc-input"
+                    aria-label="Description"
+                    value={selectedAgent.description}
+                    onChange={(e) => setSelectedAgent({ ...selectedAgent, description: e.target.value })}
+                  />
+                ) : <p className="agent-modal-text">{selectedAgent.description}</p>}
               </div>
 
               <div>
-                <h3 className="agent-modal-section-title">Instructions Summary</h3>
-                <p className="agent-modal-text" style={{ whiteSpace: 'pre-line' }}>
-                  {selectedAgent.instructions}
-                </p>
+                <h3 className="agent-modal-section-title">Instructions</h3>
+                {editMode ? (
+                  <textarea
+                    className="wc-input"
+                    aria-label="Instructions Summary"
+                    value={selectedAgent.instructions}
+                    onChange={(e) => setSelectedAgent({ ...selectedAgent, instructions: e.target.value })}
+                  />
+                ) : (
+                  <p className="agent-modal-text" style={{ whiteSpace: 'pre-line' }}>
+                    {selectedAgent.instructions}
+                  </p>
+                )}
               </div>
+
+              {editMode && (
+                <label>Agent status<select className="wc-input" value={selectedAgent.status} onChange={e => setSelectedAgent({...selectedAgent, status:e.target.value as Agent['status']})}><option value="draft">Draft</option><option value="live">Live</option><option value="off">Off</option></select></label>
+              )}
 
               <div>
                 <h3 className="agent-modal-section-title">
@@ -314,22 +378,19 @@ export function SpecializedAgentsPage() {
                       <div style={{ fontSize: '11px', color: '#94a3b8', fontFamily: 'monospace' }}>
                         Location: {tool.function_location}
                       </div>
+                      {editMode && <><label>Tool status<select className="wc-input" value={tool.approval_status} onChange={e => setSelectedAgent({...selectedAgent, tools:selectedAgent.tools.map(t=>t.tool_name===tool.tool_name?{...t,approval_status:e.target.value as typeof t.approval_status}:t)})}><option value="draft">Draft</option><option value="tested">Tested</option><option value="approved">Approved</option></select></label><button type="button" className="wc-btn-secondary" onClick={() => setSelectedAgent({...selectedAgent, tools:selectedAgent.tools.filter(t=>t.tool_name!==tool.tool_name)})}>Remove Tool</button></>}
                     </div>
                   ))
                 ) : (
                   <p style={{ fontSize: '13px', color: '#64748b' }}>No tools assigned to this agent.</p>
                 )}
               </div>
+              {editMode && <button type="button" className="wc-btn-secondary" onClick={() => { setFormError(''); setToolOpen(true); }}>Add Tool</button>}
             </div>
 
             <div className="agent-modal-footer">
-              <button
-                type="button"
-                className="wc-btn-primary"
-                onClick={handleCloseDetails}
-              >
-                Done
-              </button>
+              {formError && <p role="alert" className="login-error">{formError}</p>}
+              {editMode && <button type="button" className="wc-btn-primary" onClick={async()=>{if(!accessToken)return;try{const updated=await updateSpecializedAgent(accessToken,selectedAgent);setSelectedAgent(updated);setAgents(items=>items.map(a=>a.id===updated.id?updated:a));setEditMode(false);setFormError('');}catch(e){setFormError(e instanceof Error?e.message:'Update failed');}}}>Save Changes</button>}
             </div>
           </>
         )}
@@ -353,7 +414,7 @@ export function SpecializedAgentsPage() {
         </section>
       </div>}
 
-      {toolOpen && <div className="agent-create-overlay agent-tool-overlay"><section className="agent-create-dialog agent-tool-dialog" role="dialog" aria-modal="true" aria-labelledby="add-tool-title">
+      <dialog ref={toolDialogRef} className="agent-create-dialog agent-tool-dialog agent-tool-native-dialog" aria-labelledby="add-tool-title">
         <header className="agent-modal-header"><h2 id="add-tool-title">Add Tool</h2><button type="button" className="wc-btn-secondary" onClick={() => setToolOpen(false)}>Close</button></header>
         <div className="agent-modal-body">
           {formError && <p role="alert" className="login-error">{formError}</p>}
@@ -362,8 +423,8 @@ export function SpecializedAgentsPage() {
           <label>Python function file<input type="file" accept=".py,text/x-python" onChange={(e) => setToolFile(e.target.files?.[0] || null)} /></label>
           {toolFile && <small>{toolFile.name} · {(toolFile.size / 1024).toFixed(1)} KB</small>}
         </div>
-        <footer className="agent-modal-footer"><button type="button" className="wc-btn-secondary" onClick={() => setToolOpen(false)}>Cancel</button><button type="button" className="wc-btn-primary" disabled={!toolName.trim() || !toolDescription.trim() || !toolFile} onClick={() => void addTool()}>Add Tool</button></footer>
-      </section></div>}
+        <footer className="agent-modal-footer"><button type="button" className="wc-btn-secondary" onClick={() => setToolOpen(false)}>Cancel</button><button type="button" className="wc-btn-primary" disabled={!toolName.trim() || !toolDescription.trim() || !toolFile} onClick={() => void (selectedAgent ? addToolToSelected() : addTool())}>Add Tool</button></footer>
+      </dialog>
     </>
   );
 }

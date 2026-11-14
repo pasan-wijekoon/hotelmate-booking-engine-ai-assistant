@@ -920,7 +920,11 @@
 }
 
 .agent-actions-cell {
-  white-space: nowrap;
+  white-space: normal;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .agent-view-btn {
@@ -955,6 +959,8 @@
 .agent-tool-overlay { z-index:1010; background:rgba(13,43,59,.35); }
 .agent-create-dialog { width:min(640px,100%); max-height:calc(100vh - 40px); overflow:auto; border-radius:16px; background:#fff; box-shadow:0 25px 60px rgba(13,43,59,.25); }
 .agent-tool-dialog { width:min(540px,100%); }
+.agent-tool-native-dialog { padding:0; border:0; border-radius:16px; overflow:auto; max-height:calc(100vh - 40px); box-shadow:0 25px 60px rgba(13,43,59,.25); }
+.agent-tool-native-dialog::backdrop { background:rgba(13,43,59,.35); }
 .agent-create-dialog label { display:flex; flex-direction:column; gap:7px; color:#334155; font-size:14px; font-weight:600; }
 .agent-create-dialog label .wc-input { width:100%; box-sizing:border-box; }
 .agent-create-dialog textarea { min-height:84px; resize:vertical; }
@@ -1071,6 +1077,16 @@
   padding: 16px 24px;
   border-top: 1px solid #e2e8f0;
   display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
   justify-content: flex-end;
   background: #f8fafc;
+}
+
+.agent-detail-dialog > .agent-modal-header > div:last-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
