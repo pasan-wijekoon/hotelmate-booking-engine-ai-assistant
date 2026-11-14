@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { getSpecializedAgents } from '../service/agentService';
-import type { Agent } from '../service/agentService';
+import { createSpecializedAgent, getSpecializedAgents } from '../service/agentService';
+import type { Agent, NewAgentTool } from '../service/agentService';
 import { getControlPanelTokens } from '../utils/session';
 import { useHotelContext } from '../context/HotelContext';
 
@@ -10,6 +10,17 @@ export function SpecializedAgentsPage() {
   const [errorMessage, setErrorMessage] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedAgent, setSelectedAgent] = useState<Agent | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [toolOpen, setToolOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [newName, setNewName] = useState('');
+  const [newDescription, setNewDescription] = useState('');
+  const [newInstructions, setNewInstructions] = useState('');
+  const [newTools, setNewTools] = useState<NewAgentTool[]>([]);
+  const [toolName, setToolName] = useState('');
+  const [toolDescription, setToolDescription] = useState('');
+  const [toolFile, setToolFile] = useState<File | null>(null);
 
   const detailDialogRef = useRef<HTMLDialogElement>(null);
   const accessToken = getControlPanelTokens()?.accessToken;
@@ -69,6 +80,44 @@ export function SpecializedAgentsPage() {
     setSelectedAgent(null);
   }
 
+  async function addTool() {
+    if (!toolFile || !toolName.trim() || !toolDescription.trim()) return;
+    if (!toolFile.name.toLowerCase().endsWith('.py')) {
+      setFormError('Choose a Python (.py) file.');
+      return;
+    }
+    if (toolFile.size > 1024 * 1024) {
+      setFormError('Python files must be 1 MB or smaller.');
+      return;
+    }
+    const code_snippet = await toolFile.text();
+    if (!code_snippet.trim()) {
+      setFormError('The Python file is empty.');
+      return;
+    }
+    setNewTools((items) => [...items, {
+      tool_name: toolName.trim(), tool_description: toolDescription.trim(),
+      file_name: toolFile.name, code_snippet,
+    }]);
+    setToolName(''); setToolDescription(''); setToolFile(null); setFormError(''); setToolOpen(false);
+  }
+
+  async function saveAgent(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!accessToken || !selectedHotel?.hotelID) return;
+    setSaving(true); setFormError('');
+    try {
+      const created = await createSpecializedAgent(accessToken, {
+        hotel_id: selectedHotel.hotelID, name: newName.trim(), description: newDescription.trim(),
+        instructions: newInstructions.trim(), tools: newTools,
+      });
+      setAgents((items) => [...items, created].sort((a, b) => a.name.localeCompare(b.name)));
+      setCreateOpen(false); setNewName(''); setNewDescription(''); setNewInstructions(''); setNewTools([]);
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Could not create agent.');
+    } finally { setSaving(false); }
+  }
+
   const filteredAgents = agents.filter((agent) => {
     const q = searchQuery.toLowerCase().trim();
     if (!q) return true;
@@ -85,7 +134,9 @@ export function SpecializedAgentsPage() {
   return (
     <>
       
-      <h1>Specialized Agents</h1>
+      <div className="specialized-title-row"><h1>Specialized Agents</h1>
+        {selectedHotel && <button type="button" className="wc-btn-primary" onClick={() => { setFormError(''); setCreateOpen(true); }}>Create Agent</button>}
+      </div>
      
 
       {!isHotelLoading && !selectedHotel && (
@@ -283,6 +334,36 @@ export function SpecializedAgentsPage() {
           </>
         )}
       </dialog>
+
+      {createOpen && <div className="agent-create-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !toolOpen) setCreateOpen(false); }}>
+        <section className="agent-create-dialog" role="dialog" aria-modal="true" aria-labelledby="create-agent-title">
+          <header className="agent-modal-header"><h2 id="create-agent-title">Create Specialized Agent</h2><button type="button" className="wc-btn-secondary" onClick={() => setCreateOpen(false)}>Close</button></header>
+          <form onSubmit={saveAgent}>
+            <div className="agent-modal-body">
+              {formError && <p role="alert" className="login-error">{formError}</p>}
+              <label>Agent name<input className="wc-input" required maxLength={120} value={newName} onChange={(e) => setNewName(e.target.value)} /></label>
+              <label>Description<textarea className="wc-input" required maxLength={500} value={newDescription} onChange={(e) => setNewDescription(e.target.value)} /></label>
+              <label>Agent instructions<textarea className="wc-input" required value={newInstructions} onChange={(e) => setNewInstructions(e.target.value)} /></label>
+              <div><h3 className="agent-modal-section-title">Tools ({newTools.length})</h3>{newTools.map((tool, index) => <p key={`${tool.tool_name}-${index}`}>{tool.tool_name} — Draft</p>)}
+                <button type="button" className="wc-btn-secondary" onClick={() => { setFormError(''); setToolOpen(true); }}>Add Tools</button>
+              </div>
+            </div>
+            <footer className="agent-modal-footer"><button type="button" className="wc-btn-secondary" onClick={() => setCreateOpen(false)}>Cancel</button><button type="submit" className="wc-btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Create Agent'}</button></footer>
+          </form>
+        </section>
+      </div>}
+
+      {toolOpen && <div className="agent-create-overlay agent-tool-overlay"><section className="agent-create-dialog agent-tool-dialog" role="dialog" aria-modal="true" aria-labelledby="add-tool-title">
+        <header className="agent-modal-header"><h2 id="add-tool-title">Add Tool</h2><button type="button" className="wc-btn-secondary" onClick={() => setToolOpen(false)}>Close</button></header>
+        <div className="agent-modal-body">
+          {formError && <p role="alert" className="login-error">{formError}</p>}
+          <label>Tool name<input className="wc-input" required value={toolName} onChange={(e) => setToolName(e.target.value)} /></label>
+          <label>Tool description<textarea className="wc-input" required value={toolDescription} onChange={(e) => setToolDescription(e.target.value)} /></label>
+          <label>Python function file<input type="file" accept=".py,text/x-python" onChange={(e) => setToolFile(e.target.files?.[0] || null)} /></label>
+          {toolFile && <small>{toolFile.name} · {(toolFile.size / 1024).toFixed(1)} KB</small>}
+        </div>
+        <footer className="agent-modal-footer"><button type="button" className="wc-btn-secondary" onClick={() => setToolOpen(false)}>Cancel</button><button type="button" className="wc-btn-primary" disabled={!toolName.trim() || !toolDescription.trim() || !toolFile} onClick={() => void addTool()}>Add Tool</button></footer>
+      </section></div>}
     </>
   );
 }

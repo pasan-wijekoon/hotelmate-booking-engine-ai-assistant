@@ -13,6 +13,7 @@ export interface AgentTool {
   tool_description: string;
   function_location: string;
   approval_status: ToolApprovalStatus;
+  code_snippet?: string;
 }
 
 export interface Agent {
@@ -73,6 +74,29 @@ export async function getSpecializedAgents(
     throw new Error(errorBody?.detail || 'Failed to load specialized agents.');
   }
 
+  return response.json();
+}
+
+export interface NewAgentTool {
+  tool_name: string;
+  tool_description: string;
+  file_name: string;
+  code_snippet: string;
+}
+
+export async function createSpecializedAgent(
+  accessToken: string,
+  agent: { hotel_id: number; name: string; description: string; instructions: string; tools: NewAgentTool[] }
+): Promise<Agent> {
+  const response = await fetch(`${BACKEND_API_BASE_URL}/api/control-panel/agents/specialized`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(agent),
+  });
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => null);
+    throw new Error(errorBody?.detail || 'Failed to create specialized agent.');
+  }
   return response.json();
 }
 
