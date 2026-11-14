@@ -56,8 +56,10 @@ def test_upload_source_saves_file_and_path_metadata(monkeypatch, tmp_path):
     assert response.json()["fileType"] == "md"
     assert response.json()["sizeBytes"] == len(b"# Pool rules")
     document = collection.insert_one.await_args.args[0]
-    saved_file = tmp_path / document["file"]["file_path"]
+    saved_file = tmp_path / "uploads" / document["file"]["file_path"]
     assert saved_file.read_bytes() == b"# Pool rules"
+    assert document["file"]["file_path"] == f"12/{response.json()['id']}.md"
+    assert document["file"]["storage_version"] == 2
     assert document["file"]["file_name"] == "pool-rules.md"
     assert document["name"] == "Pool rules"
     assert document["language"] == "en"
@@ -157,6 +159,7 @@ def test_source_status_rejects_unknown_value(monkeypatch, tmp_path):
 
 def test_delete_source_removes_file_and_metadata(monkeypatch, tmp_path):
     collection, _ = configure_sources(monkeypatch, tmp_path)
+    monkeypatch.setattr(hotel_information_routes, "delete_source_vectors", lambda *_: None)
     source_id = ObjectId()
     file_path = tmp_path / "uploads" / "12" / f"{source_id}.md"
     file_path.parent.mkdir(parents=True)
@@ -176,7 +179,7 @@ def test_delete_source_removes_file_and_metadata(monkeypatch, tmp_path):
     assert response.status_code == 204
     assert not file_path.exists()
     collection.delete_one.assert_awaited_once_with(
-        {"_id": source_id, "hotel_id": 12},
+        {"_id": source_id, "hotel_id": 12, "deleting": True},
     )
 
 
@@ -196,3 +199,110 @@ def test_delete_source_rejects_file_path_outside_storage_root(monkeypatch, tmp_p
 
     assert response.status_code == 500
     collection.delete_one.assert_not_awaited()
+
+
+def test_index_source_marks_missing_file_failed_with_actionable_error(monkeypatch, tmp_path):
+    collection, _ = configure_sources(monkeypatch, tmp_path)
+    source_id = ObjectId()
+    collection.find_one.return_value = {
+        "_id": source_id,
+        "hotel_id": 12,
+        "name": "Pool rules",
+        "language": "en",
+        "status": "approved",
+        "file": {
+            "file_path": f"12/{source_id}.md",
+            "storage_version": 2,
+        },
+    }
+    collection.update_one.return_value = MagicMock(matched_count=1)
+
+    response = client.post(
+        f"/api/control-panel/hotels/12/sources/{source_id}/index",
+        headers={"Authorization": "Bearer token"},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "The stored source file is missing. Re-upload it before indexing."
+    )
+    update = collection.update_one.await_args
+    assert update.args[1]["$set"]["indexing.status"] == "failed"
+    assert update.args[1]["$set"]["indexing.error"] == response.json()["detail"]
+
+
+def test_index_source_resolves_legacy_path_from_configured_shared_root(monkeypatch, tmp_path):
+    shared_root = tmp_path / "shared-uploads"
+    legacy_root = tmp_path / "backend" / "data" / "hotel_information_uploads"
+    source_id = ObjectId()
+    shared_file = shared_root / "12" / f"{source_id}.md"
+    shared_file.parent.mkdir(parents=True)
+    shared_file.write_text("# Pool rules", encoding="utf-8")
+    monkeypatch.setattr(hotel_information_routes, "HOTEL_INFORMATION_UPLOAD_DIR", shared_root)
+    monkeypatch.setattr(hotel_information_routes, "LEGACY_HOTEL_INFORMATION_UPLOAD_DIR", legacy_root)
+    monkeypatch.setattr(hotel_information_routes, "BASE_DIR", tmp_path / "backend")
+
+    file_metadata = {
+        "file_path": (legacy_root / "12" / f"{source_id}.md")
+        .relative_to(tmp_path / "backend")
+        .as_posix(),
+    }
+
+    assert hotel_information_routes._resolve_source_file(file_metadata) == shared_file.resolve()
+
+
+def test_index_source_handles_file_disappearing_after_preflight(monkeypatch, tmp_path):
+    collection, _ = configure_sources(monkeypatch, tmp_path)
+    source_id = ObjectId()
+    file_path = tmp_path / "uploads" / "12" / f"{source_id}.md"
+    file_path.parent.mkdir(parents=True)
+    file_path.write_text("# Pool rules", encoding="utf-8")
+    collection.find_one.return_value = {
+        "_id": source_id,
+        "hotel_id": 12,
+        "name": "Pool rules",
+        "language": "en",
+        "status": "approved",
+        "file": {
+            "file_path": f"12/{source_id}.md",
+            "storage_version": 2,
+        },
+    }
+    collection.update_one.return_value = MagicMock(matched_count=1)
+
+    def fail_read(*_args):
+        raise FileNotFoundError(file_path)
+
+    monkeypatch.setattr(hotel_information_routes, "index_source", fail_read)
+    response = client.post(
+        f"/api/control-panel/hotels/12/sources/{source_id}/index",
+        headers={"Authorization": "Bearer token"},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "The stored source file is missing. Re-upload it before indexing."
+    )
+    assert collection.update_one.await_args_list[-1].args[1]["$set"]["indexing.status"] == "failed"
+
+
+def test_delete_source_rejects_source_being_indexed(monkeypatch, tmp_path):
+    collection, _ = configure_sources(monkeypatch, tmp_path)
+    source_id = ObjectId()
+    collection.find_one.return_value = {
+        "_id": source_id,
+        "hotel_id": 12,
+        "indexing": {"status": "indexing"},
+        "file": {
+            "file_path": f"12/{source_id}.md",
+            "storage_version": 2,
+        },
+    }
+
+    response = client.delete(
+        f"/api/control-panel/hotels/12/sources/{source_id}",
+        headers={"Authorization": "Bearer token"},
+    )
+
+    assert response.status_code == 409
+    collection.update_one.assert_not_awaited()
