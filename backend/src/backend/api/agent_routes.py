@@ -1,4 +1,8 @@
 import logging
+import os
+import re
+import shutil
+from pathlib import Path
 from typing import Any
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -20,7 +24,9 @@ class CreateAgentTool(BaseModel):
     tool_name: str = Field(min_length=1, max_length=120)
     tool_description: str = Field(min_length=1, max_length=500)
     file_name: str = Field(min_length=1)
-    code_snippet: str = Field(min_length=1)
+    code_snippet: str = ""
+    function_location: str | None = None
+    approval_status: str = "draft"
 
 
 class CreateSpecializedAgent(BaseModel):
@@ -29,6 +35,37 @@ class CreateSpecializedAgent(BaseModel):
     description: str = Field(min_length=1, max_length=500)
     instructions: str = Field(min_length=1)
     tools: list[CreateAgentTool] = Field(default_factory=list)
+    status: str = "draft"
+
+
+class UpdateSpecializedAgent(CreateSpecializedAgent):
+    hotel_id: int | None = None
+
+
+def _store_tools(agent_id: str, tools: list[CreateAgentTool]) -> list[dict[str, Any]]:
+    root = Path(os.getenv("AGENT_TOOLS_DIR", "data/agent_tools")).resolve()
+    saved = []
+    for tool in tools:
+        name = tool.tool_name.strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+            raise HTTPException(status_code=422, detail="Tool names may contain letters, numbers, _ and - only.")
+        if not tool.file_name.lower().endswith(".py") or len(tool.code_snippet.encode()) > MAX_TOOL_CODE_BYTES:
+            raise HTTPException(status_code=413, detail="Tool file must be Python and at most 1 MB.")
+        folder = root / agent_id
+        folder.mkdir(parents=True, exist_ok=True)
+        filename = f"{name}.py"
+        if tool.code_snippet:
+            (folder / filename).write_text(tool.code_snippet, encoding="utf-8")
+        elif tool.function_location:
+            filename = Path(tool.function_location).name
+            if not filename.endswith(".py"):
+                raise HTTPException(status_code=422, detail="Invalid stored tool path.")
+        else:
+            raise HTTPException(status_code=422, detail="Tool code is required.")
+        saved.append({"tool_name": name, "tool_description": tool.tool_description.strip(),
+                      "function_location": (Path(agent_id) / filename).as_posix(),
+                      "approval_status": tool.approval_status})
+    return saved
 
 
 def _get_collection():
@@ -106,6 +143,8 @@ async def create_specialized_agent(
     names: set[str] = set()
     for tool in payload.tools:
         name = tool.tool_name.strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+            raise HTTPException(status_code=422, detail="Tool names may contain letters, numbers, _ and - only.")
         if name in names:
             raise HTTPException(status_code=422, detail="Tool names must be unique within an agent.")
         names.add(name)
@@ -114,13 +153,7 @@ async def create_specialized_agent(
         code = tool.code_snippet
         if len(code.encode("utf-8")) > MAX_TOOL_CODE_BYTES:
             raise HTTPException(status_code=413, detail="Python files must be 1 MB or smaller.")
-        tools.append({
-            "tool_name": name,
-            "tool_description": tool.tool_description.strip(),
-            "function_location": tool.file_name.rsplit("/", 1)[-1].rsplit("\\", 1)[-1],
-            "code_snippet": code,
-            "approval_status": "draft",
-        })
+        tools.append(tool)
 
     document = {
         "hotel_id": payload.hotel_id,
@@ -129,10 +162,66 @@ async def create_specialized_agent(
         "description": payload.description.strip(),
         "instructions": payload.instructions.strip(),
         "status": "draft",
-        "tools": tools,
+        "tools": [tool.model_dump() for tool in tools],
     }
     collection = _get_collection()
-    result = await collection.insert_one(document)
+    # Store tool source before inserting the database record so filesystem errors
+    # cannot leave behind a partially created agent.
+    agent_id = __import__("uuid").uuid4().hex
+    stored_tools = _store_tools(agent_id, payload.tools)
+    result = await collection.insert_one({**document, "tools": stored_tools})
     document["_id"] = result.inserted_id
+    document["tools"] = stored_tools
     return _serialize_agent(document)
+
+
+@router.put("/specialized/{agent_id}")
+async def update_specialized_agent(agent_id: str, payload: UpdateSpecializedAgent,
+                                   authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    from bson import ObjectId
+    hotels = await fetch_logged_user_hotels(authorization)
+    try:
+        oid = ObjectId(agent_id)
+    except Exception as exc:
+        raise HTTPException(status_code=404, detail="Agent not found.") from exc
+    collection = _get_collection()
+    doc = await collection.find_one({"_id": oid, "agent_type": "specialized"})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Agent not found.")
+    hotel_id = doc.get("hotel_id")
+    if not any(h.get("hotelID") == hotel_id for h in hotels):
+        raise HTTPException(status_code=403, detail="You do not have access to this hotel.")
+    if payload.status not in {"draft", "live", "off"}:
+        raise HTTPException(status_code=422, detail="Invalid agent status.")
+    tools = _store_tools(agent_id, payload.tools)
+    for original, updated in zip(payload.tools, tools):
+        if original.approval_status not in {"draft", "tested", "approved"}:
+            raise HTTPException(status_code=422, detail="Invalid tool status.")
+    update = {"name": payload.name.strip(), "description": payload.description.strip(),
+              "instructions": payload.instructions.strip(), "status": payload.status, "tools": tools}
+    await collection.update_one({"_id": oid}, {"$set": update})
+    return _serialize_agent({**doc, **update})
+
+
+@router.delete("/specialized/{agent_id}", status_code=204)
+async def delete_specialized_agent(agent_id: str, authorization: str | None = Header(default=None)):
+    from bson import ObjectId
+    hotels = await fetch_logged_user_hotels(authorization)
+    try:
+        oid = ObjectId(agent_id)
+    except Exception as exc:
+        raise HTTPException(status_code=404, detail="Agent not found.") from exc
+    collection = _get_collection()
+    doc = await collection.find_one({"_id": oid, "agent_type": "specialized"})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Agent not found.")
+    if not any(h.get("hotelID") == doc.get("hotel_id") for h in hotels):
+        raise HTTPException(status_code=403, detail="You do not have access to this hotel.")
+    root = Path(os.getenv("AGENT_TOOLS_DIR", "data/agent_tools")).resolve()
+    tool_dir = (root / str(oid)).resolve()
+    if tool_dir.parent != root:
+        raise HTTPException(status_code=400, detail="Invalid agent tool directory.")
+    if tool_dir.exists():
+        shutil.rmtree(tool_dir)
+    await collection.delete_one({"_id": oid, "agent_type": "specialized"})
 
