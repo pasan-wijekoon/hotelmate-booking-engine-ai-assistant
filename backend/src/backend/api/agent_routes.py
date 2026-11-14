@@ -1,6 +1,7 @@
 import logging
 from typing import Any
 from fastapi import APIRouter, Header, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from backend.db.database import db_manager
 from backend.service.pms_hotel_service import fetch_logged_user_hotels
@@ -12,6 +13,22 @@ from backend.service.agent_service import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/control-panel/agents", tags=["Control Panel Agents"])
+MAX_TOOL_CODE_BYTES = 1024 * 1024
+
+
+class CreateAgentTool(BaseModel):
+    tool_name: str = Field(min_length=1, max_length=120)
+    tool_description: str = Field(min_length=1, max_length=500)
+    file_name: str = Field(min_length=1)
+    code_snippet: str = Field(min_length=1)
+
+
+class CreateSpecializedAgent(BaseModel):
+    hotel_id: int = Field(gt=0)
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(min_length=1, max_length=500)
+    instructions: str = Field(min_length=1)
+    tools: list[CreateAgentTool] = Field(default_factory=list)
 
 
 def _get_collection():
@@ -34,6 +51,7 @@ def _serialize_agent(doc: dict[str, Any]) -> dict[str, Any]:
                 "tool_name": tool.get("tool_name"),
                 "tool_description": tool.get("tool_description"),
                 "function_location": tool.get("function_location"),
+                "code_snippet": tool.get("code_snippet"),
                 "approval_status": tool.get("approval_status"),
             }
             for tool in doc.get("tools", [])
@@ -73,4 +91,48 @@ async def list_specialized_agents(
     collection = _get_collection()
     agents = await get_specialized_agents_from_db(collection, hotel_id=hotel_id)
     return [_serialize_agent(agent) for agent in agents]
+
+
+@router.post("/specialized", status_code=201)
+async def create_specialized_agent(
+    payload: CreateSpecializedAgent,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    hotels = await fetch_logged_user_hotels(authorization)
+    if not any(hotel.get("hotelID") == payload.hotel_id for hotel in hotels):
+        raise HTTPException(status_code=403, detail="You do not have access to this hotel.")
+
+    tools = []
+    names: set[str] = set()
+    for tool in payload.tools:
+        name = tool.tool_name.strip()
+        if name in names:
+            raise HTTPException(status_code=422, detail="Tool names must be unique within an agent.")
+        names.add(name)
+        if not tool.file_name.lower().endswith(".py"):
+            raise HTTPException(status_code=415, detail="Only Python (.py) files are supported.")
+        code = tool.code_snippet
+        if len(code.encode("utf-8")) > MAX_TOOL_CODE_BYTES:
+            raise HTTPException(status_code=413, detail="Python files must be 1 MB or smaller.")
+        tools.append({
+            "tool_name": name,
+            "tool_description": tool.tool_description.strip(),
+            "function_location": tool.file_name.rsplit("/", 1)[-1].rsplit("\\", 1)[-1],
+            "code_snippet": code,
+            "approval_status": "draft",
+        })
+
+    document = {
+        "hotel_id": payload.hotel_id,
+        "agent_type": "specialized",
+        "name": payload.name.strip(),
+        "description": payload.description.strip(),
+        "instructions": payload.instructions.strip(),
+        "status": "draft",
+        "tools": tools,
+    }
+    collection = _get_collection()
+    result = await collection.insert_one(document)
+    document["_id"] = result.inserted_id
+    return _serialize_agent(document)
 
