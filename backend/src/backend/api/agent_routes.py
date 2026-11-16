@@ -42,22 +42,37 @@ class UpdateSpecializedAgent(CreateSpecializedAgent):
     hotel_id: int | None = None
 
 
-def _store_tools(agent_id: str, tools: list[CreateAgentTool]) -> list[dict[str, Any]]:
+def _store_tools(
+    agent_id: str,
+    tools: list[CreateAgentTool],
+    existing_tools: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
     root = Path(os.getenv("AGENT_TOOLS_DIR", "data/agent_tools")).resolve()
+    existing_by_name = {
+        tool.get("tool_name"): tool
+        for tool in existing_tools or []
+        if tool.get("tool_name")
+    }
     saved = []
     for tool in tools:
         name = tool.tool_name.strip()
         if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
             raise HTTPException(status_code=422, detail="Tool names may contain letters, numbers, _ and - only.")
-        if not tool.file_name.lower().endswith(".py") or len(tool.code_snippet.encode()) > MAX_TOOL_CODE_BYTES:
+        existing = existing_by_name.get(name)
+        function_location = tool.function_location or (
+            existing.get("function_location") if existing else None
+        )
+        code_snippet = tool.code_snippet
+        file_name = tool.file_name or (Path(function_location).name if function_location else "")
+        if not file_name.lower().endswith(".py") or len(code_snippet.encode()) > MAX_TOOL_CODE_BYTES:
             raise HTTPException(status_code=413, detail="Tool file must be Python and at most 1 MB.")
         folder = root / agent_id
         folder.mkdir(parents=True, exist_ok=True)
         filename = f"{name}.py"
-        if tool.code_snippet:
-            (folder / filename).write_text(tool.code_snippet, encoding="utf-8")
-        elif tool.function_location:
-            filename = Path(tool.function_location).name
+        if code_snippet:
+            (folder / filename).write_text(code_snippet, encoding="utf-8")
+        elif function_location:
+            filename = Path(function_location).name
             if not filename.endswith(".py"):
                 raise HTTPException(status_code=422, detail="Invalid stored tool path.")
         else:
@@ -193,7 +208,7 @@ async def update_specialized_agent(agent_id: str, payload: UpdateSpecializedAgen
         raise HTTPException(status_code=403, detail="You do not have access to this hotel.")
     if payload.status not in {"draft", "live", "off"}:
         raise HTTPException(status_code=422, detail="Invalid agent status.")
-    tools = _store_tools(agent_id, payload.tools)
+    tools = _store_tools(agent_id, payload.tools, existing_tools=doc.get("tools", []))
     for original, updated in zip(payload.tools, tools):
         if original.approval_status not in {"draft", "tested", "approved"}:
             raise HTTPException(status_code=422, detail="Invalid tool status.")
