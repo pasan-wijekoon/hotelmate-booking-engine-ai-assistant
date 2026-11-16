@@ -47,31 +47,48 @@ One document per user of the control panel.
 
 ### 3.2 `chatwidget_config` (Config Store)
 
-One document per hotel. It holds the widget look and the recommendation chips.
+One document per hotel. It holds the widget identity, greeting, theme and recommendation chips. The platform default document may use `hotel_id: null`.
 
 | Field | Type | Notes |
 |---|---|---|
 | `_id` | ObjectId | |
 | `hotel_id` | Int32 \| null | Unique. Null marks the platform default document |
-| `logo_url` | String \| null | |
-| `theme` | Object (embedded) | Six reusable colors, see below |
-| `theme.brand_color` | String | `#RRGGBB`, default `#00aeef`, CSS `--brand` |
-| `theme.text_color` | String | default `#0d2b3b`, CSS `--ink` |
-| `theme.muted_text_color` | String | default `#566b78`, CSS `--muted` |
-| `theme.soft_surface_color` | String | default `#eef3f6`, CSS `--mist` |
-| `theme.border_color` | String | default `#d8e2e8`, CSS `--line` |
-| `theme.link_color` | String | default `#00709f`, CSS `--link` |
+| `hotel_name` | String | Defaults to empty string; maximum 120 characters |
+| `logo_url` | String \| null | Maximum 2048 characters |
+| `theme` | Object (embedded) | All color values are `#RRGGBB` strings; stored nested under `theme` |
+| `theme.brand_color` | String | Default `#00aeef` |
+| `theme.text_color` | String | Default `#0d2b3b` |
+| `theme.muted_text_color` | String | Default `#566b78` |
+| `theme.soft_surface_color` | String | Default `#eef3f6` |
+| `theme.border_color` | String | Default `#d8e2e8` |
+| `theme.link_color` | String | Default `#00709f` |
+| `theme.surface_color` | String | Default `#ffffff` |
+| `theme.input_border_color` | String | Default `#b9c8d2` |
+| `theme.placeholder_color` | String | Default `#74868f` |
+| `theme.hover_surface_color` | String | Default `#e6f7fe` |
+| `theme.selected_surface_color` | String | Default `#eaf8fe` |
+| `theme.selected_border_color` | String | Default `#bfe9fa` |
+| `theme.scrollbar_color` | String | Default `#b7c7d1` |
+| `theme.scrollbar_hover_color` | String | Default `#93aab8` |
+| `theme.scrollbar_active_color` | String | Default `#6f8a99` |
+| `theme.danger_color` | String | Default `#b3261e` |
+| `theme.danger_surface_color` | String | Default `#fdf2f2` |
+| `theme.send_button_text_color` | String | Default `#ffffff` |
+| `theme.send_button_hover_color` | String | Default `#008ec3` |
+| `theme.shadow_color` | String | Default `#0d2b3b` |
+| `theme.overlay_color` | String | Default `#0d2b3b` |
+| `greeting` | String | Default greeting; maximum 300 characters |
 | `chips` | Array of Object (embedded) | Recommendation chips |
 | `chips[].chip_text` | String | Text shown on the chip |
-| `chips[].sort_order` | Int32 | Chips are shown in this order. Unique within the array (checked by the app) |
-| `chips[].is_active` | Bool | |
+| `chips[].sort_order` | Int32 | Zero-based display order |
+| `chips[].is_active` | Bool | Defaults to true; inactive chips are omitted from widget responses |
 
 **Indexes**
 - Unique `{ hotel_id }`
 
-**Reusable colors.** One platform default document (`hotel_id` is null) holds the default colors above. A hotel document stores only the colors it overrides, and the app merges them over the default. A new theme color is a new key in `theme`, not a schema change.
+**Stored values and widget response.** The backend saves the full theme object and stores chips as objects. The widget configuration API returns theme colors as top-level fields and converts active chip objects to strings. The export shows a hotel document with all 22 theme fields and five active chips.
 
-**Not stored.** Fixed colors for states and surfaces (error, hover, selected session, white backgrounds, scrollbars, overlays, shadows) stay in CSS. Add fields only if hotels need to customize them.
+**Defaults.** The backend supplies defaults for every theme color, greeting and chips when building a configuration. A hotel document may store customized values; absent theme keys use the backend defaults when read.
 
 ### 3.3 `agents` (Config Store)
 
