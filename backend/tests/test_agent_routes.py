@@ -1,4 +1,5 @@
 from unittest.mock import AsyncMock, MagicMock
+from bson import ObjectId
 from fastapi.testclient import TestClient
 
 from backend.main import app
@@ -145,4 +146,91 @@ def test_list_specialized_agents_success(monkeypatch):
     assert agent["hotel_id"] == 42
     assert len(agent["tools"]) == 1
     assert agent["tools"][0]["tool_name"] == "book_spa_treatment"
+
+
+def _specialized_agent_update_setup(monkeypatch, tools):
+    agent_id = "507f1f77bcf86cd799439011"
+    stored_agent = {
+        "_id": ObjectId(agent_id),
+        "hotel_id": 42,
+        "agent_type": "specialized",
+        "name": "Spa Concierge Agent",
+        "description": "Handles wellness appointments for guests.",
+        "instructions": "Help guests schedule spa treatments.",
+        "status": "draft",
+        "tools": tools,
+    }
+    collection = MagicMock()
+    collection.find_one = AsyncMock(return_value=stored_agent)
+    collection.update_one = AsyncMock()
+    monkeypatch.setattr(agent_routes.db_manager, "db", {"agents": collection})
+    monkeypatch.setattr(
+        agent_routes,
+        "fetch_logged_user_hotels",
+        AsyncMock(return_value=[{"hotelID": 42, "hotelName": "Resort & Spa"}]),
+    )
+    return agent_id, collection
+
+
+def test_update_specialized_agent_reuses_existing_tool_location(monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENT_TOOLS_DIR", str(tmp_path))
+    existing_tools = [{
+        "tool_name": "book_spa_treatment",
+        "tool_description": "Books spa appointment in spa system",
+        "function_location": "507f1f77bcf86cd799439011/book_spa_treatment.py",
+        "approval_status": "approved",
+    }]
+    agent_id, collection = _specialized_agent_update_setup(monkeypatch, existing_tools)
+
+    response = client.put(
+        f"/api/control-panel/agents/specialized/{agent_id}",
+        headers={"Authorization": "Bearer mock-token-123"},
+        json={
+            "hotel_id": 42,
+            "name": "Spa Concierge Agent Updated",
+            "description": "Handles wellness appointments for guests.",
+            "instructions": "Help guests schedule spa treatments.",
+            "status": "draft",
+            "tools": [{
+                "tool_name": "book_spa_treatment",
+                "tool_description": "Books spa appointment in spa system",
+                "file_name": "book_spa_treatment.py",
+                "code_snippet": "",
+                "approval_status": "approved",
+            }],
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["tools"][0]["function_location"] == (
+        "507f1f77bcf86cd799439011/book_spa_treatment.py"
+    )
+    collection.update_one.assert_awaited_once()
+
+
+def test_update_specialized_agent_still_requires_code_for_new_tool(monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENT_TOOLS_DIR", str(tmp_path))
+    agent_id, _ = _specialized_agent_update_setup(monkeypatch, [])
+
+    response = client.put(
+        f"/api/control-panel/agents/specialized/{agent_id}",
+        headers={"Authorization": "Bearer mock-token-123"},
+        json={
+            "hotel_id": 42,
+            "name": "Spa Concierge Agent",
+            "description": "Handles wellness appointments for guests.",
+            "instructions": "Help guests schedule spa treatments.",
+            "status": "draft",
+            "tools": [{
+                "tool_name": "new_spa_tool",
+                "tool_description": "Looks up spa availability",
+                "file_name": "new_spa_tool.py",
+                "code_snippet": "",
+                "approval_status": "draft",
+            }],
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Tool code is required."
 
