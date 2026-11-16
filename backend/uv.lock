@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.14'",
@@ -1078,6 +1078,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "httpx" },
     { name = "motor" },
+    { name = "openrouter" },
     { name = "pydantic" },
     { name = "pypdf" },
     { name = "pytest" },
@@ -1096,6 +1097,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.162.2" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "motor", specifier = ">=3.6.0" },
+    { name = "openrouter", specifier = ">=1.3.180" },
     { name = "pydantic", specifier = ">=2.14.3" },
     { name = "pypdf", specifier = ">=5.0.0" },
     { name = "pytest", specifier = ">=9.2.0" },
@@ -3622,6 +3624,21 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/ef/07/c4b4ea034f34f25e73cf1a872deb349e3acab6c929a5531d547a9a994890/openai_chatkit-1.6.5.tar.gz", hash = "sha256:903e9702bf26cd8a2b23d4e7b199b657bee4379758e0ca11ebaee09362d2889e", size = 65057, upload-time = "2026-05-19T05:05:14.954Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/aa/00/64b0faae946885e9bf52a8ea77d8bd01c80f6d0be967a30c1d4e73fc2ce1/openai_chatkit-1.6.5-py3-none-any.whl", hash = "sha256:9e16d3bdc6c15fec900801591dc5bb8ba9446447d3db2247dc8120518f1ca3c0", size = 44094, upload-time = "2026-05-19T05:05:13.654Z" },
+]
+
+[[package]]
+name = "openrouter"
+version = "1.3.180"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "httpcore" },
+    { name = "httpx" },
+    { name = "jsonpath-python" },
+    { name = "pydantic" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c3/69/177bfd3837355e873cf4c86c7e43d3a6102ba73692d58b3596992b421fe4/openrouter-1.3.180.tar.gz", hash = "sha256:5ab5d7f90e1ca8bf9f80b4f36abc21f8127ff3632c4439cc6031bf2b9dea18b5", size = 686235, upload-time = "2026-11-16T07:58:01.57Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/61/00/71a675517c64d5ac3fcbab4625a53e36a9743e01094a0a9beb82c5740bdf/openrouter-1.3.180-py3-none-any.whl", hash = "sha256:c62460beeaa45fb5a0a00f67e61f126235183e64c4b7beaf4f8e3c477e3c906c", size = 1485708, upload-time = "2026-11-16T07:57:59.511Z" },
 ]
 
 [[package]]
