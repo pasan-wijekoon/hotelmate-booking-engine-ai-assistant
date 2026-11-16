@@ -11,6 +11,8 @@ from backend.models import (
     AgentType,
     AgentStatus,
     AgentTool,
+    DefaultAgent,
+    DefaultAgentTool,
     ToolApprovalStatus,
     ChatSession,
     ChatMessage,
@@ -94,6 +96,30 @@ def test_agent_model_and_tool_uniqueness():
             description="Agent with duplicate tool names",
             instructions="Test",
             tools=[tool1, tool2],
+        )
+
+
+def test_default_agent_models_are_platform_scoped():
+    tool = DefaultAgentTool(
+        tool_name="search_policy",
+        tool_description="Search hotel policies",
+        function_location="tools.policy.search",
+    )
+    agent = DefaultAgent(
+        name="Policy Agent",
+        description="Answers policy questions",
+        instructions="Help guests.",
+        tools=[tool],
+    )
+    assert agent.hotel_id is None
+    assert agent.agent_type == AgentType.DEFAULT
+    assert isinstance(agent.tools[0], DefaultAgentTool)
+    with pytest.raises(ValidationError):
+        DefaultAgent(
+            hotel_id=4,
+            name="Invalid",
+            description="Invalid scope",
+            instructions="Test",
         )
 
 
