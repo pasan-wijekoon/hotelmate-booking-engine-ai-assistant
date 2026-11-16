@@ -42,3 +42,5 @@ HOTEL_INFORMATION_VECTOR_DIR: Path = Path(
 )
 OLLAMA_BASE_URL: str = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
 OLLAMA_EMBEDDING_MODEL: str = os.getenv("OLLAMA_EMBEDDING_MODEL", "nomic-embed-text").strip()
+GOOGLE_API_KEY: str = os.getenv("GOOGLE_API_KEY", "").strip()
+GOOGLE_MODEL: str = os.getenv("GOOGLE_MODEL", "gemini-2.5-flash").strip()

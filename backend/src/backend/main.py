@@ -11,6 +11,7 @@ from backend.api.transcript_routes import router as transcript_router
 from backend.api.control_panel_auth_routes import router as control_panel_auth_router
 from backend.api.hotel_information_routes import router as hotel_information_router
 from backend.api.chat_session_routes import router as chat_session_router
+from backend.api.chat_routes import router as chat_router
 from backend.api.widget_config_routes import router as widget_config_router
 from backend.api.agent_routes import router as agent_routes
 
@@ -53,6 +54,7 @@ app.include_router(transcript_router)
 app.include_router(control_panel_auth_router)
 app.include_router(hotel_information_router)
 app.include_router(chat_session_router)
+app.include_router(chat_router)
 app.include_router(widget_config_router)
 app.include_router(agent_routes)
 
