@@ -48,6 +48,15 @@ export async function getDefaultAgents(accessToken: string): Promise<Agent[]> {
   return response.json();
 }
 
+export async function createDefaultAgent(accessToken: string, agent: { name: string; description: string; instructions: string; tools: NewAgentTool[] }): Promise<Agent> {
+  const response = await fetch(`${BACKEND_API_BASE_URL}/api/control-panel/agents/default`, {
+    method: 'POST', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(agent),
+  });
+  if (!response.ok) { const body = await response.json().catch(() => null); throw new Error(body?.detail || 'Failed to create default agent.'); }
+  return response.json();
+}
+
 export async function getSpecializedAgents(
   accessToken: string,
   hotelId?: number

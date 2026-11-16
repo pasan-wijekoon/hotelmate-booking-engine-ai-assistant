@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { getDefaultAgents } from '../service/agentService';
-import type { Agent } from '../service/agentService';
+import { createDefaultAgent, getDefaultAgents } from '../service/agentService';
+import type { Agent, NewAgentTool } from '../service/agentService';
 import { getControlPanelTokens } from '../utils/session';
 
 export function DefaultAgentsPage() {
@@ -9,9 +9,21 @@ export function DefaultAgentsPage() {
   const [errorMessage, setErrorMessage] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedAgent, setSelectedAgent] = useState<Agent | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [toolOpen, setToolOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [name, setName] = useState(''); const [description, setDescription] = useState(''); const [instructions, setInstructions] = useState('');
+  const [tools, setTools] = useState<NewAgentTool[]>([]);
+  const [toolName, setToolName] = useState(''); const [toolDescription, setToolDescription] = useState(''); const [toolFile, setToolFile] = useState<File | null>(null);
 
   const detailDialogRef = useRef<HTMLDialogElement>(null);
+  const toolDialogRef = useRef<HTMLDialogElement>(null);
   const accessToken = getControlPanelTokens()?.accessToken;
+
+  useEffect(() => { const d=toolDialogRef.current; if (!d) return; if (toolOpen && !d.open) d.showModal(); if (!toolOpen && d.open) d.close(); }, [toolOpen]);
+  async function saveAgent(event: React.FormEvent<HTMLFormElement>) { event.preventDefault(); if (!accessToken) return; setSaving(true); setFormError(''); try { const created=await createDefaultAgent(accessToken,{name:name.trim(),description:description.trim(),instructions:instructions.trim(),tools}); setAgents(items=>[...items,created].sort((a,b)=>a.name.localeCompare(b.name))); setCreateOpen(false); setName(''); setDescription(''); setInstructions(''); setTools([]); } catch(e) { setFormError(e instanceof Error?e.message:'Could not create agent.'); } finally { setSaving(false); } }
+  async function addTool() { if(!toolFile||!toolName.trim()||!toolDescription.trim()) return; if(!toolFile.name.toLowerCase().endsWith('.py')||toolFile.size>1024*1024){setFormError('Choose a Python (.py) file no larger than 1 MB.');return;} const code_snippet=await toolFile.text(); if(!code_snippet.trim()){setFormError('The Python file is empty.');return;} setTools(items=>[...items,{tool_name:toolName.trim(),tool_description:toolDescription.trim(),file_name:toolFile.name,code_snippet}]);setToolName('');setToolDescription('');setToolFile(null);setToolOpen(false);setFormError(''); }
 
   useEffect(() => {
     let isCurrent = true;
@@ -67,7 +79,7 @@ export function DefaultAgentsPage() {
   return (
     <>
       
-      <h1>Default Agents</h1>
+      <div className="specialized-title-row"><h1>Default Agents</h1><button type="button" className="wc-btn-primary" onClick={()=>{setFormError('');setCreateOpen(true);}}>Create Agent</button></div>
      
 
       {isLoading && <p role="status">Loading default agents…</p>}
@@ -253,6 +265,8 @@ export function DefaultAgentsPage() {
           </>
         )}
       </dialog>
+      {createOpen && <div className="agent-create-overlay"><section className="agent-create-dialog" role="dialog" aria-modal="true" aria-labelledby="default-create-title"><header className="agent-modal-header"><h2 id="default-create-title">Create Default Agent</h2><button type="button" className="wc-btn-secondary" onClick={()=>setCreateOpen(false)}>Close</button></header><form onSubmit={saveAgent}><div className="agent-modal-body">{formError&&<p role="alert" className="login-error">{formError}</p>}<label>Agent name<input className="wc-input" required maxLength={120} value={name} onChange={e=>setName(e.target.value)}/></label><label>Description<textarea className="wc-input" required maxLength={500} value={description} onChange={e=>setDescription(e.target.value)}/></label><label>Agent instructions<textarea className="wc-input" required value={instructions} onChange={e=>setInstructions(e.target.value)}/></label><h3>Tools ({tools.length})</h3>{tools.map((t,i)=><p key={i}>{t.tool_name}</p>)}<button type="button" className="wc-btn-secondary" onClick={()=>{setFormError('');setToolOpen(true);}}>Add Tools</button></div><footer className="agent-modal-footer"><button type="button" className="wc-btn-secondary" onClick={()=>setCreateOpen(false)}>Cancel</button><button type="submit" className="wc-btn-primary" disabled={saving}>{saving?'Saving…':'Create Agent'}</button></footer></form></section></div>}
+      <dialog ref={toolDialogRef} className="agent-create-dialog agent-tool-native-dialog"><header className="agent-modal-header"><h2>Add Tool</h2><button type="button" className="wc-btn-secondary" onClick={()=>setToolOpen(false)}>Close</button></header><div className="agent-modal-body"><label>Tool name<input className="wc-input" value={toolName} onChange={e=>setToolName(e.target.value)}/></label><label>Tool description<textarea className="wc-input" value={toolDescription} onChange={e=>setToolDescription(e.target.value)}/></label><label>Python function file<input type="file" accept=".py,text/x-python" onChange={e=>setToolFile(e.target.files?.[0]||null)}/></label>{formError&&<p role="alert">{formError}</p>}</div><footer className="agent-modal-footer"><button type="button" className="wc-btn-primary" onClick={()=>void addTool()}>Add Tool</button></footer></dialog>
     </>
   );
 }
