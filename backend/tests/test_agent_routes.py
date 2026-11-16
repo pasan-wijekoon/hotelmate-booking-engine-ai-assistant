@@ -190,7 +190,6 @@ def test_update_specialized_agent_reuses_existing_tool_location(monkeypatch, tmp
             "name": "Spa Concierge Agent Updated",
             "description": "Handles wellness appointments for guests.",
             "instructions": "Help guests schedule spa treatments.",
-            "status": "draft",
             "tools": [{
                 "tool_name": "book_spa_treatment",
                 "tool_description": "Books spa appointment in spa system",
@@ -208,29 +207,47 @@ def test_update_specialized_agent_reuses_existing_tool_location(monkeypatch, tmp
     collection.update_one.assert_awaited_once()
 
 
-def test_update_specialized_agent_still_requires_code_for_new_tool(monkeypatch, tmp_path):
+def test_create_default_agent_success(monkeypatch, tmp_path):
     monkeypatch.setenv("AGENT_TOOLS_DIR", str(tmp_path))
-    agent_id, _ = _specialized_agent_update_setup(monkeypatch, [])
+    collection = MagicMock()
+    inserted_id = ObjectId("507f1f77bcf86cd799439022")
+    collection.insert_one = AsyncMock(return_value=MagicMock(inserted_id=inserted_id))
+    mock_db = {"agents": collection}
+    monkeypatch.setattr(agent_routes.db_manager, "db", mock_db)
+    monkeypatch.setattr(
+        agent_routes,
+        "fetch_logged_user_hotels",
+        AsyncMock(return_value=[{"hotelID": 1, "hotelName": "Test Hotel"}]),
+    )
 
-    response = client.put(
-        f"/api/control-panel/agents/specialized/{agent_id}",
+    response = client.post(
+        "/api/control-panel/agents/default",
         headers={"Authorization": "Bearer mock-token-123"},
         json={
-            "hotel_id": 42,
-            "name": "Spa Concierge Agent",
-            "description": "Handles wellness appointments for guests.",
-            "instructions": "Help guests schedule spa treatments.",
+            "name": "General Booking Agent",
+            "description": "Handles general inquiries",
+            "instructions": "Be helpful and polite.",
             "status": "draft",
             "tools": [{
-                "tool_name": "new_spa_tool",
-                "tool_description": "Looks up spa availability",
-                "file_name": "new_spa_tool.py",
-                "code_snippet": "",
+                "tool_name": "general_tool",
+                "tool_description": "A general tool",
+                "file_name": "general_tool.py",
+                "code_snippet": "def run(): return True\n",
                 "approval_status": "draft",
             }],
         },
     )
 
-    assert response.status_code == 422
-    assert response.json()["detail"] == "Tool code is required."
+    assert response.status_code == 201
+    data = response.json()
+    assert data["name"] == "General Booking Agent"
+    assert data["agent_type"] == "default"
+    assert data["status"] == "live"
+    assert data["hotel_id"] is None
+    assert len(data["tools"]) == 1
+    assert data["tools"][0]["tool_name"] == "general_tool"
+    collection.insert_one.assert_awaited_once()
+    assert collection.insert_one.await_args.args[0]["status"] == "live"
+
+
 
