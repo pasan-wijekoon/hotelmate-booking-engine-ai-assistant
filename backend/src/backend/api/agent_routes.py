@@ -2,6 +2,7 @@ import logging
 import os
 import re
 import shutil
+import unicodedata
 from pathlib import Path
 from typing import Any
 from fastapi import APIRouter, Header, HTTPException, Query
@@ -18,6 +19,14 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/control-panel/agents", tags=["Control Panel Agents"])
 MAX_TOOL_CODE_BYTES = 1024 * 1024
+
+
+def _agent_folder_name(name: str) -> str:
+    normalized = unicodedata.normalize("NFKD", name.strip()).encode("ascii", "ignore").decode()
+    slug = re.sub(r"[^A-Za-z0-9_-]+", "_", normalized).strip("_-").lower()
+    if not slug:
+        raise HTTPException(status_code=422, detail="Agent name must contain letters or numbers.")
+    return slug
 
 
 class CreateAgentTool(BaseModel):
@@ -61,6 +70,8 @@ class UpdateSpecializedAgent(CreateSpecializedAgent):
 def _store_tools(
     agent_id: str,
     tools: list[CreateAgentTool],
+    agent_type: str,
+    agent_name: str,
     existing_tools: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     root = Path(os.getenv("AGENT_TOOLS_DIR", "data/agent_tools")).resolve()
@@ -82,7 +93,8 @@ def _store_tools(
         file_name = tool.file_name or (Path(function_location).name if function_location else "")
         if not file_name.lower().endswith(".py") or len(code_snippet.encode()) > MAX_TOOL_CODE_BYTES:
             raise HTTPException(status_code=413, detail="Tool file must be Python and at most 1 MB.")
-        folder = root / agent_id
+        category = "default_agents" if agent_type == "default" else "specialized_agents"
+        folder = root / category / _agent_folder_name(agent_name)
         folder.mkdir(parents=True, exist_ok=True)
         filename = f"{name}.py"
         if code_snippet:
@@ -94,7 +106,7 @@ def _store_tools(
         else:
             raise HTTPException(status_code=422, detail="Tool code is required.")
         saved.append({"tool_name": name, "tool_description": tool.tool_description.strip(),
-                      "function_location": (Path(agent_id) / filename).as_posix(),
+                      "function_location": (Path(category) / _agent_folder_name(agent_name) / filename).as_posix(),
                       "approval_status": tool.approval_status})
     return saved
 
@@ -177,7 +189,7 @@ async def create_default_agent(
     }
     collection = _get_collection()
     agent_id = __import__("uuid").uuid4().hex
-    stored_tools = _store_tools(agent_id, payload.tools)
+    stored_tools = _store_tools(agent_id, payload.tools, "default", payload.name)
     result = await collection.insert_one({**document, "tools": stored_tools})
     document["_id"] = result.inserted_id
     document["tools"] = stored_tools
@@ -240,7 +252,7 @@ async def create_specialized_agent(
     # Store tool source before inserting the database record so filesystem errors
     # cannot leave behind a partially created agent.
     agent_id = __import__("uuid").uuid4().hex
-    stored_tools = _store_tools(agent_id, payload.tools)
+    stored_tools = _store_tools(agent_id, payload.tools, "specialized", payload.name)
     result = await collection.insert_one({**document, "tools": stored_tools})
     document["_id"] = result.inserted_id
     document["tools"] = stored_tools
@@ -265,7 +277,8 @@ async def update_specialized_agent(agent_id: str, payload: UpdateSpecializedAgen
         raise HTTPException(status_code=403, detail="You do not have access to this hotel.")
     if payload.status not in {"draft", "live", "off"}:
         raise HTTPException(status_code=422, detail="Invalid agent status.")
-    tools = _store_tools(agent_id, payload.tools, existing_tools=doc.get("tools", []))
+    tools = _store_tools(agent_id, payload.tools, "specialized", payload.name,
+                         existing_tools=doc.get("tools", []))
     for original, updated in zip(payload.tools, tools):
         if original.approval_status not in {"draft", "tested", "approved"}:
             raise HTTPException(status_code=422, detail="Invalid tool status.")
@@ -290,8 +303,8 @@ async def delete_specialized_agent(agent_id: str, authorization: str | None = He
     if not any(h.get("hotelID") == doc.get("hotel_id") for h in hotels):
         raise HTTPException(status_code=403, detail="You do not have access to this hotel.")
     root = Path(os.getenv("AGENT_TOOLS_DIR", "data/agent_tools")).resolve()
-    tool_dir = (root / str(oid)).resolve()
-    if tool_dir.parent != root:
+    tool_dir = (root / "specialized_agents" / _agent_folder_name(doc.get("name", ""))).resolve()
+    if tool_dir.parent != (root / "specialized_agents").resolve():
         raise HTTPException(status_code=400, detail="Invalid agent tool directory.")
     if tool_dir.exists():
         shutil.rmtree(tool_dir)
