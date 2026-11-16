@@ -108,6 +108,7 @@ One document per chat. It holds the chat history that agents read at the start o
 |---|---|---|
 | `_id` | ObjectId | |
 | `session_id` | String | UUID |
+| `process_id` | String | Identifier of the current processing run for this chat session; updated for each run |
 | `hotel_id` | Int32 | |
 | `started_at` | Date | |
 | `messages` | Array of Object (embedded) | Chat history only |
