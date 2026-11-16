@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import type { ChatSession, ChatMessage, ChatConfig } from '../types/chat';
 import { DEFAULT_CONFIG } from '../types/chat';
 import { loadChatData, saveChatData, createNewSession } from '../service/chatStorage';
-import { requestAssistantReply } from '../service/geminiChatService';
+import { requestAssistantReply } from '../service/openRouterChatService';
 import { generateId, autoGenerateTitle } from '../utils/formatters';
 import {
   syncSessionToBackend,
@@ -32,6 +32,26 @@ export const useChat = ({
 
   const activeSession = data.sessions.find(s => s.id === data.active) || data.sessions[0];
   const messages = activeSession ? activeSession.msgs : [];
+
+  // Keep the visible opening greeting in sync after the server config loads.
+  // Only replace it while the active session is still greeting-only.
+  useEffect(() => {
+    if (!activeSession || !config.greeting) return;
+    const greeting = activeSession.msgs.find(message => message.greet);
+    if (!greeting || greeting.text === config.greeting) return;
+    if (activeSession.msgs.some(message => message.role === 'user')) return;
+
+    setData(prev => ({
+      ...prev,
+      sessions: prev.sessions.map(session => session.id !== activeSession.id ? session : {
+        ...session,
+        updated: Date.now(),
+        msgs: session.msgs.map(message => message.id === greeting.id
+          ? { ...message, text: config.greeting }
+          : message),
+      }),
+    }));
+  }, [activeSession, config.greeting]);
 
   // Synchronize initial active session to backend once on startup if present
   const hasInitializedRef = useRef(false);
@@ -170,7 +190,7 @@ export const useChat = ({
         const history = [...(activeSession?.msgs ?? []), userMsg]
           .filter(message => message.text.trim())
           .slice(-20);
-        liveMessage.text = await requestAssistantReply(config.hotelId, history, controller.signal);
+        liveMessage.text = await requestAssistantReply(config.hotelId, activeSession?.id ?? '', history, controller.signal);
         setStreamingMessage({ ...liveMessage });
       } catch (err: unknown) {
         if ((err as Error)?.name === 'AbortError' || controller.signal.aborted) {

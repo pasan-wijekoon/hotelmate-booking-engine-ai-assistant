@@ -4,6 +4,7 @@ const BACKEND_BASE = (import.meta.env.VITE_BACKEND_API_URL || 'http://localhost:
 
 export async function requestAssistantReply(
   hotelId: number,
+  sessionId: string,
   messages: ChatMessage[],
   signal: AbortSignal
 ): Promise<string> {
@@ -13,6 +14,7 @@ export async function requestAssistantReply(
     signal,
     body: JSON.stringify({
       hotel_id: hotelId,
+      session_id: sessionId,
       messages: messages.map(message => ({
         role: message.role === 'user' ? 'user' : 'model',
         content: message.text,
