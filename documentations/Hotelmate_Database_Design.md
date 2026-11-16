@@ -98,6 +98,7 @@ One document per agent. It holds the eight main agents (shipped by platform rele
 **Notes**
 - A tool is a Python function found through `function_location`. Its type hints and docstring give the agent its inputs. The function source is not stored in the database, so every tool must point to code that ships with the platform.
 - The supervisor, default agents and their tools are fixed by the platform release. Only specialized agents can be changed in the control panel.
+- `DefaultAgent` and `DefaultAgentTool` are typed model variants for the platform-wide `agent_type=default`, `hotel_id=null` records; tools remain embedded in each agent document.
 
 ### 3.4 `chat_sessions` (Chat Session Store)
 
