@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import type { ChatSession, ChatMessage, ChatConfig } from '../types/chat';
 import { DEFAULT_CONFIG } from '../types/chat';
 import { loadChatData, saveChatData, createNewSession } from '../service/chatStorage';
-import { streamMockReply } from '../service/mockChatService';
+import { requestAssistantReply } from '../service/geminiChatService';
 import { generateId, autoGenerateTitle } from '../utils/formatters';
 import {
   syncSessionToBackend,
@@ -164,21 +164,20 @@ export const useChat = ({
 
       let isAborted = false;
       let hasError = false;
+      let errorMessage = '';
 
       try {
-        await streamMockReply(
-          trimmed,
-          delta => {
-            liveMessage.text += delta;
-            setStreamingMessage({ ...liveMessage });
-          },
-          controller.signal
-        );
+        const history = [...(activeSession?.msgs ?? []), userMsg]
+          .filter(message => message.text.trim())
+          .slice(-20);
+        liveMessage.text = await requestAssistantReply(config.hotelId, history, controller.signal);
+        setStreamingMessage({ ...liveMessage });
       } catch (err: unknown) {
         if ((err as Error)?.name === 'AbortError' || controller.signal.aborted) {
           isAborted = true;
         } else {
           hasError = true;
+          errorMessage = err instanceof Error ? err.message : 'Please try again.';
         }
       } finally {
         abortControllerRef.current = null;
@@ -189,7 +188,7 @@ export const useChat = ({
         if (liveMessage.text.trim()) {
           tag = 'Interrupted';
         } else {
-          liveMessage.text = "I couldn't get an answer just now. Please try again.";
+          liveMessage.text = `I couldn't get an answer just now: ${errorMessage}`;
         }
       } else if (isAborted) {
         if (liveMessage.text.trim()) {
