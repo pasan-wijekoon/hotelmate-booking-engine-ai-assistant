@@ -52,7 +52,7 @@ The SRS says **what** the system must do. This document shows **how the system i
 | Shared state (changed in v1.01) | Agents share one **state** for the chat session: the stay details, the guest's choices, the goal and the open tasks. It replaces the v1.00 design where each agent had to re-read the chat history to find the dates or the chosen room. Each agent reads a **state view** of it and updates only the parts it owns, through a state tool that governance checks. The state holds facts only: no contact details, no card data, no raw tool results. The money and booking steps are still not in agent memory: they stay in system booking records (see 6.1). |
 | Session runtime (new in v1.01) | When a chat starts, 2.1 creates a session ID and a **session runtime** for it: the shared state, the Coordinator agent (name, instructions, tools), the worker agents wrapped as agent tools, and the tool definitions, all built from the live records. Each guest message is one run inside that runtime. The runtime is rebuilt from the stores if the service restarts, so nothing exists only in memory. |
 | Security and governance kept | Gate 1.0 checks every guest request. Governance 3.0 checks every delegation, tool call, tool result, step and reply. |
-| Stack | Microsoft Agent Framework (a Coordinator agent and seven worker agents), Google Gemini as the LLM, a reasoning-capable model (through the framework's built-in model client), and the rest of the stack unchanged (MongoDB, RAG vector database, Langfuse, Agent Governance Toolkit, PayPlus polling, Python). |
+| Stack | Microsoft Agent Framework (a Coordinator agent and seven worker agents), OpenRouter as the LLM API, using the configured model ID, and the rest of the stack unchanged (MongoDB, RAG vector database, Langfuse, Agent Governance Toolkit, PayPlus polling, Python). |
 
 ### 1.5 What changed in v1.01
 - **Memory.** The "no shared state" decision of v1.00 is reversed. The agents now share a governed state for the session (6.1, rules 22 to 24). The money and booking steps stay outside it.
@@ -60,7 +60,7 @@ The SRS says **what** the system must do. This document shows **how the system i
 - **Agent tools.** Each worker agent is a tool of the Coordinator. The old single Delegate tool is replaced by one agent tool per worker, named and described like the agent.
 - **Name.** The Supervisor of v1.00 is now called the Coordinator. The SRS wording (FR-206, FR-215, FR-290, FR-296, FR-309, FR-310, AI-17) must be aligned.
 - **Database.** The collections were reorganised. See the Database Design document, section 11.
-- **Diagrams.** The Coordinator is renamed in all diagrams and the LLM is shown as Gemini in the guest path and trust boundary diagrams (they still said Ollama).
+- **Diagrams.** The Coordinator is renamed in all diagrams and the LLM is shown as OpenRouter in the guest path and trust boundary diagrams (they still said Ollama).
 
 ---
 
@@ -81,7 +81,7 @@ The platform has seven layers. Layer 1 is the frontend. Layers 2 to 7 are the ba
 | 7 Persistence | MongoDB (NoSQL) with three stores: chat session, config and audit. |
 
 Supporting services:
-- **LLM: Gemini, a reasoning model.** The model is a Google Gemini model that supports reasoning, called through the Gemini API with thinking switched on. The Microsoft Agent Framework has a built-in model client, so the agents call the model directly and there is no separate reasoning service. The model's reasoning is used inside each step, and where the model needs it between the steps of one run it is passed back to the model from memory. It is never shown to the guest, stored or logged. Only the short written reason of each decision is recorded (FR-205). Every model call passes a **masking filter** in the Agentic AI service. It masks personal data in the prompt and drops the raw model reasoning from the reply before anything is stored or logged. If Gemini is unavailable the guest sees the contact message (AI-09). No backup model is set (open point 1).
+- **LLM: OpenRouter.** Chat requests use OpenRouter's OpenAI-compatible chat-completions API with the model ID configured by `OPENROUTER_MODEL` and a server-side `OPENROUTER_API_KEY`. The selected model is `google/gemma-4-26b-a4b-it`; model capabilities and production suitability must be validated. Every model call passes a **masking filter** in the Agentic AI service. It masks personal data in the prompt and drops any raw model reasoning from the reply before anything is stored or logged. If OpenRouter is unavailable the guest sees the contact message (AI-09). No backup model is set.
 - **Langfuse** receives traces of agent runs, LLM calls and tool calls (speed, cost and observability).
 - **Email through the PMS.** The chat transcript is sent to the guest through the email service that belongs to the HotelMate PMS (FR-139, FR-147). It is not a separate system. The platform sends no confirmation emails, no SMS and no owner alerts (LIM-18).
 
@@ -120,7 +120,7 @@ The whole platform is one process. It shows only what is outside it.
 | HotelMate PMS APIs | System | Source of truth for rooms, rates and bookings. Also sends the chat transcript email to the guest through its email service. REST with JSON. The SuperAdmin sets the endpoint, method and payload of each main agent tool that calls it (FR-301). No backup endpoint. |
 | PayPlus | System | Hosted payment page. The platform creates the payment and polls for the result. |
 | Hotel's own APIs | System | Endpoints the Owner connects as custom tools (for example a spa system). |
-| LLM (Gemini) | System | Hosted Google Gemini model reached over HTTPS, a reasoning-capable model. Gives the agents their reasoning. Receives only masked prompts. |
+| LLM (OpenRouter) | System | Hosted model reached through OpenRouter over HTTPS, selected by `OPENROUTER_MODEL`. Receives only masked prompts. |
 | Langfuse | System | Receives traces for observability. |
 
 ### 4.2 Context data flows
@@ -482,7 +482,7 @@ Onboarding changes (the PMS connection, the payment account) also run "Test conn
 | Backend | Python |
 | Frontend | Guest chat widget and control panel |
 | Agent framework | Microsoft Agent Framework, one Coordinator agent and seven worker agents (Hotel information, Availability check, Rate plan selection, Meal plan selection, Upselling, Booking, Payment). The Coordinator delegates to the workers, chosen from an agent catalog. Workers return results to the Coordinator and do not talk to each other |
-| LLM | Google Gemini with a reasoning-capable model, called directly by the agents through the framework's built-in model client, with a masking filter on every call. The model is replaced by changing the Gemini model ID. No backup model |
+| LLM | OpenRouter chat-completions API, called over HTTPS with a masking filter on every call. The model is selected by changing `OPENROUTER_MODEL`. No backup model |
 | Governance | Agent Governance Toolkit (allow or deny every tool call) with rule-based checks |
 | Persistence | MongoDB (NoSQL), three stores: session, config, audit |
 | Knowledge search | RAG vector database, scoped to each hotel |
@@ -497,7 +497,7 @@ Onboarding changes (the PMS connection, the payment account) also run "Test conn
 |---|---|---|---|
 | Chat | Chat widget and Agentic AI service | HTTPS, JSON messages | Token or widget key, hotel from the system, allowed origin, rate limit and size limit, rule-based injection filter |
 | Admin | Control panel and Control panel service | HTTPS, JSON settings | Login, extra check (MFA), session timeout, role-based access, re-confirmation for risky actions |
-| Reasoning | Agents and Gemini | HTTPS to the Gemini API, prompts and replies as text, tool definitions | Only the data the agent needs is sent, with personal data masked by the masking filter. The API key is kept in the secrets vault. The Gemini account is to be set up on terms that do not use prompts to train models, such as a paid tier or Vertex AI (open point 20) |
+| Reasoning | Agents and OpenRouter | HTTPS to the OpenRouter API, prompts and replies as text, tool definitions | Only the data the agent needs is sent, with personal data masked by the masking filter. The API key is kept in the secrets vault. OpenRouter and the selected model provider's data-use and retention terms must be reviewed before production (open point 20) |
 | Hotel system | Tools and PMS APIs | REST over HTTPS, JSON | Endpoint, method and payload come from the Config Store and only the SuperAdmin can change them (FR-301). There is no backup endpoint; a failed call follows section 9.9 |
 | Custom tools | Custom tools and the hotel's own APIs | HTTPS only, payload format chosen by the Owner, inputs checked before sending | Authentication none, API key, bearer token or basic. Secrets stored encrypted, write-only, never shown or logged. Private addresses and cross-host redirects refused. 10 second limit |
 | Payment | Tools and PayPlus | Hosted payment page shown in an iframe, status checked by polling | No card data enters the platform. No webhook is used. Polling runs as a background job until the status is final, even if the chat is closed (FR-264) |
@@ -600,7 +600,7 @@ The vector index holds every hotel's approved information together, partitioned 
 | Tool fails or times out | The agent gets an error result. It may retry within limits, then tells the guest it cannot do this now | FR-201, FR-244, NFR-38 |
 | Governance denies a call | The agent gets a refusal and may try another approach within limits | FR-109, FR-168 |
 | Reply fails the reply check | A safe fallback reply is sent, the block is logged | FR-193 |
-| Gemini unavailable | No backup model. The widget shows the contact details and booking link | AI-09 |
+| OpenRouter unavailable | No backup model. The widget shows the contact details and booking link | AI-09 |
 | PMS slow or unavailable | No backup endpoint. The call stops after 10 seconds, the guest gets the contact message, and the Assistant recovers when the PMS returns | FR-308, NFR-38 |
 | Payment confirmed but PMS booking fails | Retry with the same key for up to 10 minutes. Then mark "paid, no booking", tell the guest, show the payment reference and contact details, and list the case | FR-261, FR-262 |
 | Guest closes the chat during payment | The background job finishes the payment check and the booking. The result is shown when the guest returns | FR-264 |
@@ -784,7 +784,7 @@ Requirement IDs refer to SRS v1.03. FR-309 to FR-312 (the agent catalog and choo
 
 **Please confirm or answer:**
 
-1. **Which Gemini model.** The model must support reasoning and reliable tool calling, because a delegation is a tool call. The model ID and the reasoning level (effort or token budget) are not yet chosen. It must pass the test set (AI-14). The earlier design had no backup model. Please confirm whether a fallback may be set (for example a second Gemini model), and that it is also a reasoning model.
+1. **OpenRouter model suitability.** The configured model is `google/gemma-4-26b-a4b-it`. It must pass the test set (AI-14), including any required routing and tool-calling behavior. Check its capabilities and OpenRouter limits before production. No fallback model is configured.
 2. **Response time risk.** Every step is one model call, and each delegation adds a round trip: the Coordinator decides, the worker works, and the Coordinator decides again before it can write the reply. NFR-15 (v1.01) now asks for a typing sign within 1 second and the checked reply within 6 seconds (8 when checking availability). The reply is shown only after the reply check (3.5), so it is not streamed. Reasoning adds time and tokens to every call, and a model with several delegations may still miss this. The reasoning level is the main setting to tune. Please confirm whether to cap steps lower or relax the target after the pilot. With seven workers the risk is higher (point 16).
 3. **Rule-based injection filter.** With no classification model, the filter in 1.0 catches known patterns only. NFR-51 asks for 98%. This design relies on the layered defence in section 10 to reach it. Please confirm that attack tests (NFR-54) will be the proof.
 4. **Typed confirmation.** The Confirm button is the safest confirmation. A typed "yes" depends on the model judging that it is clear (FR-93). Please confirm whether typed confirmations stay allowed.
@@ -792,9 +792,9 @@ Requirement IDs refer to SRS v1.03. FR-309 to FR-312 (the agent catalog and choo
 6. **Audit Store holds the run ledger.** The SRS needs a read-only, tamper-evident run log that the control panel can replay (FR-204 to FR-212, NFR-42). This version stores it in the Audit Store, and uses Langfuse for traces, cost and speed. The earlier design used Langfuse as the agent audit log. Please confirm.
 7. **Transcript email.** The email is sent through the HotelMate PMS email service (FR-139). The exact PMS endpoint for sending it is still to be confirmed. The SuperAdmin copy of transcripts (old FR-140, FR-144) was removed, because only the guest receives a message.
 8. **The RAG vector database product** is not named. Earlier planning mentioned FastAPI, SQLite and ChromaDB. This document follows the stack in section 9.1. Confirm which is final.
-9. **Embedding model.** Hotel information needs embeddings for the RAG index. It is assumed to use a Gemini embedding model as well. Please confirm the embedding model, or name a separate one.
+9. **Embedding model.** Hotel information needs embeddings for the RAG index. The current implementation uses Ollama with `OLLAMA_EMBEDDING_MODEL`, separately from the OpenRouter chat model.
 10. **Run limits.** The values in rule 9 are proposed and, like the SRS targets, are to be confirmed after the pilot.
-11. **Model capacity and cost.** NFR-48 needs the Gemini rate limits and spend cap to be checked, and the number of calls at the same time load-tested for 500 to 5,000 chats. Reasoning tokens are billed as output, so the cost per chat is to be estimated with the chosen reasoning level. This is not yet sized.
+11. **Model capacity and cost.** NFR-48 needs OpenRouter's rate limits and spend cap to be checked, and the number of calls at the same time load-tested for 500 to 5,000 chats. The cost per chat is to be estimated for the selected model. This is not yet sized.
 12. **Refunds and recovery.** Confirmed: the hotel refunds in the payment provider's own portal and the platform only lists the case (FR-262, LIM-21).
 13. **PMS functions.** Please confirm whether the PMS can hold a room, accept a booking source and chat reference, and accept arrival time and notes. The SRS gives a fallback for each (FR-257, FR-260, FR-263).
 14. **Data request identity.** Confirmed: for a later data request the Owner matches the confirmed email and booking ID (FR-285).
@@ -803,7 +803,7 @@ Requirement IDs refer to SRS v1.03. FR-309 to FR-312 (the agent catalog and choo
 17. **Specialized agents (new).** This version makes the eight main agents fixed and adds Owner-built, reusable specialized agents (FR-291 to FR-299). Please confirm: (a) Owners can no longer edit main agent instructions, so tone and reply length come only from the widget reply style (FR-68) and hotel-specific rules go into specialized agents; (b) custom tools go only to specialized agents, not to the Coordinator or the workers; (c) a new specialized agent, or a change to its tools or attachments, needs SuperAdmin approval, while an instruction-only change needs only the test set and the Owner's confirmation (FR-297); (d) the proposed limits of 10 specialized agents per hotel and 4 specialized agent calls per turn; (e) each call adds model calls, so the response targets (NFR-15) need the same pilot check as point 16.
 18. **Agent catalog and choosing by description (new).** The Coordinator chooses workers by reading descriptions (FR-309, FR-310). Please confirm: (a) the Coordinator's view of the catalog is rebuilt for every run and sent in the prompt, which adds tokens and adds to the response time risk in point 2, so its size (seven workers and about a dozen tools) should be checked against the chosen model (point 1). Each worker's view (up to 10 attached specialized agents) is smaller and goes only to that worker; (b) routing accuracy is measured by the routing questions in the test set (FR-312), and a target for it (for example the same 95% as NFR-69) is still to be agreed; (c) the wording of the worker and tool descriptions is part of the build and is tested, because a vague description sends a guest to the wrong worker.
 19. **Coordinator pattern replaces ReAct handoffs (new).** This version replaces ReAct agents that hand the guest to each other with one Coordinator that delegates to workers and writes every reply. Decided: there is no separate Welcome agent. The Coordinator does the greeting, so the eight main agents are the Coordinator and seven workers, and the SRS has been aligned with this (AI-17, FR-206, FR-215, FR-290, FR-296, FR-309, FR-310 and the widget chip requirement FR-64, with FR-65 removed). Please confirm: (a) workers never talk to the guest, so the Coordinator words every reply and worker results may carry chat items (summary, form, payment page); (b) delegations are made one at a time, with no parallel delegation; (c) a widget chip sends its text to the Coordinator like a typed message and has no agent setting (FR-64), so FR-65 (chip hidden when its agent is unavailable) is no longer needed; (d) the Coordinator is the single point of routing, so its instructions and the worker descriptions get the most test coverage.
-20. **Hosted LLM (new).** Guest messages now leave the platform for Google (the Gemini API). The earlier design kept them on a local model. Masking removes personal data first (FR-199), but the text of a chat still leaves. Please confirm: (a) the privacy review accepts this; (b) the Gemini account is on terms that do not use prompts to train models; (c) the masking filter, now in the agent runtime instead of a separate service, is covered by the attack and privacy tests (NFR-54).
+20. **Hosted LLM (new).** Guest messages leave the platform for OpenRouter and are processed by the selected model provider. The earlier design kept them on a local model. Masking removes personal data first (FR-199), but the text of a chat still leaves. Please confirm: (a) the privacy review accepts this; (b) OpenRouter and the selected model provider's terms and data handling are acceptable; (c) the masking filter, now in the agent runtime instead of a separate service, is covered by the attack and privacy tests (NFR-54).
 21. **Shared state (new in v1.01).** The shared state replaces the "no shared state" decision of v1.00. Please confirm: (a) the SRS wording that said agents keep no facts is aligned and FR-313 to FR-318 are added; (b) section ownership (Database Design, section 4.3), in particular that only the Coordinator writes the goal and open tasks and each worker writes only the selection it owns; (c) the state is saved once at the end of the run, so a run that fails loses its state changes (saving after every approved update keeps more, but can leave the state ahead of the reply the guest saw); (d) a change of dates clears the selection; (e) the cap of 20 open tasks.
 22. **Session runtime in memory (new in v1.01).** The runtime lives in the memory of the Agentic AI service and is rebuilt from the stores when it is missing. Please confirm: (a) one run at a time per session, using a run lock in the session header that expires after the run time limit plus 10 seconds (proposed); (b) runtimes idle for 10 minutes (proposed) are dropped from memory; (c) no sticky routing is needed, because any instance can rebuild the runtime, at the cost of one load when a chat moves between instances; (d) config changes are picked up at the start of the next run (NFR-50), not in the middle of a run.
 23. **Database layout (new in v1.01).** The collections were reorganised (Database Design, section 11). Please confirm the separate collections for chat messages, shared state, booking attempts and the run ledger, and that the eight main agents and the predefined tools ship with the platform release and are not stored in the database.
@@ -811,7 +811,7 @@ Requirement IDs refer to SRS v1.03. FR-309 to FR-312 (the agent catalog and choo
 **Assumptions:**
 - The reply path is the reverse of the request path (2.6 back through 1.0 to the guest).
 - Hotel isolation (FR-105, FR-106) is enforced by the hotel from the system in 1.0 and the hotel scope on every tool, setting, search and store.
-- Gemini is an external service called directly by the agents, so the model can change by changing the model ID.
+- OpenRouter is an external service called by the agents, so the model can change by changing `OPENROUTER_MODEL`.
 - Section 8 keeps the shared, hotel-filtered stores. LIM-04 flags hotel separation as a high-risk area, so NFR-53 tests must pass before every release.
 - The scheduled retention job (9.0) and the idle timer run inside the platform.
 
@@ -838,7 +838,7 @@ Requirement IDs refer to SRS v1.03. FR-309 to FR-312 (the agent catalog and choo
 |---|---|
 | AI | Artificial intelligence. Here, the Assistant that talks to guests. |
 | ML | Machine learning. This platform uses a ready-made model, does no training and has no classification model. |
-| LLM | Large language model. The model that reads and writes text. Here it is a reasoning-capable model reached through the Gemini API. |
+| LLM | Large language model. The model that reads and writes text. Here it is reached through the OpenRouter chat-completions API. |
 | Reasoning model | A model that works out its answer step by step before replying. Its raw reasoning is not shown, stored or logged. Only the short reason of each decision is recorded. |
 | Agent | A part of the Assistant with one job and four items: a name, a description, instructions and tools (FR-291). Main agents (the Coordinator, and the workers Hotel information, Availability check, Rate plan selection, Meal plan selection, Upselling, Booking and Payment) are fixed by the platform. Specialized agents are built by the Owner. |
 | Main agent | One of the eight fixed agents the platform provides: the Coordinator and the seven workers (FR-215). Only the Coordinator talks to the guest. Nobody can change a main agent in the control panel, except that the SuperAdmin can set the API call of its PMS tools (FR-216, FR-301). |
@@ -871,7 +871,7 @@ Requirement IDs refer to SRS v1.03. FR-309 to FR-312 (the agent catalog and choo
 | Locked rules | Platform rules in every agent's instructions that an Owner cannot change. |
 | Booking record | A system record of a booking attempt (quote, summary, confirmation, payment, key), stored in the booking attempts collection. Not agent memory and not part of the shared state. |
 | Masking filter | A rule in the Agentic AI service on every model call. It masks personal data in the prompt and drops raw model reasoning from the reply. |
-| Gemini | Google's family of models. The agents call a Gemini reasoning model through the Gemini API. |
+| OpenRouter | API service for routing chat-completion requests to hosted language models. |
 | Prompt | The text sent to the LLM. |
 | Prompt injection | A message or text that tries to make the AI break its rules. |
 | RAG | Retrieval-Augmented Generation. The AI looks up hotel documents first, then answers from them. |
