@@ -3,11 +3,12 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from backend.service.gemini_chat_service import (
-    GeminiConfigurationError,
-    GeminiProviderError,
-    generate_gemini_reply,
+from backend.service.openrouter_chat_service import (
+    OpenRouterConfigurationError,
+    OpenRouterProviderError,
 )
+from backend.db.database import db_manager
+from backend.service.session_coordinator import coordinator_reply
 
 router = APIRouter(prefix="/api/chat", tags=["Guest Chat"])
 
@@ -19,6 +20,7 @@ class ChatTurn(BaseModel):
 
 class ChatRequest(BaseModel):
     hotel_id: int = Field(gt=0)
+    session_id: str = Field(min_length=1, max_length=128)
     messages: list[ChatTurn] = Field(min_length=1, max_length=20)
 
 
@@ -32,11 +34,14 @@ async def generate_chat_reply(payload: ChatRequest) -> ChatResponse:
         raise HTTPException(status_code=422, detail="The last chat message must be from the guest.")
 
     try:
-        reply = await generate_gemini_reply(
-            [message.model_dump() for message in payload.messages]
-        )
-    except GeminiConfigurationError as exc:
+        if db_manager.db is None:
+            raise HTTPException(status_code=503, detail="Database is unavailable.")
+        reply = await coordinator_reply(db_manager.db, payload.hotel_id, payload.session_id,
+            [message.model_dump() for message in payload.messages])
+    except OpenRouterConfigurationError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except GeminiProviderError as exc:
+    except OpenRouterProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     return ChatResponse(reply=reply)
