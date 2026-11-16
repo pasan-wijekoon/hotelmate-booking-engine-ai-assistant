@@ -32,6 +32,10 @@ class AgentTool(BaseModel):
     )
 
 
+class DefaultAgentTool(AgentTool):
+    """Tool embedded in a platform-wide default agent."""
+
+
 class Agent(MongoBaseModel):
     id: Optional[PyObjectId] = Field(default=None, alias="_id")
     hotel_id: Optional[int] = Field(
@@ -52,3 +56,18 @@ class Agent(MongoBaseModel):
         if len(names) != len(set(names)):
             raise ValueError("Tool names must be unique within an agent")
         return tools
+
+
+class DefaultAgent(Agent):
+    """Platform-wide agent template, not scoped to a hotel."""
+
+    hotel_id: None = Field(default=None, description="Default agents are not hotel-scoped")
+    agent_type: AgentType = Field(default=AgentType.DEFAULT)
+    tools: list[DefaultAgentTool] = Field(default_factory=list)
+
+    @field_validator("agent_type")
+    @classmethod
+    def validate_default_type(cls, value: AgentType) -> AgentType:
+        if value != AgentType.DEFAULT:
+            raise ValueError("DefaultAgent must have agent_type='default'")
+        return value

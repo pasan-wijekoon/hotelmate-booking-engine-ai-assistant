@@ -23,6 +23,8 @@ from backend.models.agent import (
     ToolApprovalStatus,
     AgentTool,
     Agent,
+    DefaultAgentTool,
+    DefaultAgent,
 )
 
 
@@ -46,4 +48,6 @@ __all__ = [
     "ToolApprovalStatus",
     "AgentTool",
     "Agent",
+    "DefaultAgentTool",
+    "DefaultAgent",
 ]
