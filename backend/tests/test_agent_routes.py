@@ -177,7 +177,7 @@ def test_update_specialized_agent_reuses_existing_tool_location(monkeypatch, tmp
     existing_tools = [{
         "tool_name": "book_spa_treatment",
         "tool_description": "Books spa appointment in spa system",
-        "function_location": "507f1f77bcf86cd799439011/book_spa_treatment.py",
+        "function_location": "specialized_agents/spa_concierge_agent/book_spa_treatment.py",
         "approval_status": "approved",
     }]
     agent_id, collection = _specialized_agent_update_setup(monkeypatch, existing_tools)
@@ -202,7 +202,7 @@ def test_update_specialized_agent_reuses_existing_tool_location(monkeypatch, tmp
 
     assert response.status_code == 200
     assert response.json()["tools"][0]["function_location"] == (
-        "507f1f77bcf86cd799439011/book_spa_treatment.py"
+        "specialized_agents/spa_concierge_agent_updated/book_spa_treatment.py"
     )
     collection.update_one.assert_awaited_once()
 

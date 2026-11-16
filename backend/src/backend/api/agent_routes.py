@@ -284,6 +284,10 @@ async def update_specialized_agent(agent_id: str, payload: UpdateSpecializedAgen
             raise HTTPException(status_code=422, detail="Invalid tool status.")
     update = {"name": payload.name.strip(), "description": payload.description.strip(),
               "instructions": payload.instructions.strip(), "status": payload.status, "tools": tools}
+    tool_dir = (Path(os.getenv("AGENT_TOOLS_DIR", "data/agent_tools")).resolve()
+                / "specialized_agents" / _agent_folder_name(doc.get("name", "")))
+    if _agent_folder_name(doc.get("name", "")) != _agent_folder_name(payload.name) and tool_dir.exists():
+        shutil.rmtree(tool_dir)
     await collection.update_one({"_id": oid}, {"$set": update})
     return _serialize_agent({**doc, **update})
 
