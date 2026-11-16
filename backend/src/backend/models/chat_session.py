@@ -28,6 +28,7 @@ class ChatSession(MongoBaseModel):
         description="Timestamp when chat session started",
     )
     messages: list[ChatMessage] = Field(default_factory=list, description="Chat message history")
+    coordinator: Optional[dict] = Field(default=None, description="Coordinator OS process metadata")
 
 
 class ChatSessionCreate(BaseModel):
