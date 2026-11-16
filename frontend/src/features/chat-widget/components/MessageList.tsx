@@ -1,6 +1,7 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import type { ChatMessage } from '../types/chat';
 import { QuickChips } from './QuickChips';
+import { MarkdownRenderer } from './MarkdownRenderer';
 import { formatTime } from '../utils/formatters';
 
 interface MessageListProps {
@@ -180,7 +181,13 @@ export const MessageList: React.FC<MessageListProps> = ({
       >
         {messages.map(m => (
           <div key={m.id} className={`cw-msg ${m.role}`}>
-            <div className="cw-bub">{m.text}</div>
+            <div className="cw-bub">
+              {m.role === 'bot' ? (
+                <MarkdownRenderer content={m.text} />
+              ) : (
+                m.text
+              )}
+            </div>
             <div className="cw-meta">
               <span>{formatTime(m.t)}</span>
               {m.tag && <span className="cw-stopped">{m.tag}</span>}
@@ -193,7 +200,9 @@ export const MessageList: React.FC<MessageListProps> = ({
           <>
             {streamingMessage.text ? (
               <div className="cw-msg bot">
-                <div className="cw-bub">{streamingMessage.text}</div>
+                <div className="cw-bub">
+                  <MarkdownRenderer content={streamingMessage.text} />
+                </div>
               </div>
             ) : (
               <div className="cw-dots">

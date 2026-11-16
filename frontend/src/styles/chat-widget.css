@@ -427,6 +427,110 @@
   word-break: break-word;
 }
 
+/* Markdown formatting inside chat bubbles */
+.cw-markdown {
+  white-space: normal;
+}
+
+.cw-markdown > *:first-child {
+  margin-top: 0;
+}
+
+.cw-markdown > *:last-child {
+  margin-bottom: 0;
+}
+
+.cw-markdown p {
+  margin: 0 0 8px;
+  line-height: 1.5;
+}
+
+.cw-markdown h1,
+.cw-markdown h2,
+.cw-markdown h3,
+.cw-markdown h4,
+.cw-markdown h5,
+.cw-markdown h6 {
+  margin: 10px 0 6px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.cw-markdown h1 { font-size: 1.15em; }
+.cw-markdown h2 { font-size: 1.1em; }
+.cw-markdown h3 { font-size: 1.05em; }
+
+.cw-markdown ul,
+.cw-markdown ol {
+  margin: 4px 0 8px;
+  padding-left: 20px;
+}
+
+.cw-markdown li {
+  margin-bottom: 3px;
+  line-height: 1.45;
+}
+
+.cw-markdown a {
+  color: var(--brand);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.cw-markdown a:hover {
+  filter: brightness(0.9);
+}
+
+.cw-markdown code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.88em;
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  padding: 2px 5px;
+  border-radius: 4px;
+}
+
+.cw-markdown pre {
+  margin: 8px 0;
+  padding: 8px 12px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  border-radius: 6px;
+  overflow-x: auto;
+  font-size: 0.85em;
+  line-height: 1.4;
+}
+
+.cw-markdown pre code {
+  background: none;
+  padding: 0;
+  border-radius: 0;
+}
+
+.cw-markdown blockquote {
+  margin: 6px 0;
+  padding-left: 10px;
+  border-left: 3px solid color-mix(in srgb, var(--brand) 40%, transparent);
+  color: var(--muted);
+}
+
+.cw-markdown table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 8px 0;
+  font-size: 0.9em;
+}
+
+.cw-markdown th,
+.cw-markdown td {
+  border: 1px solid var(--line);
+  padding: 4px 8px;
+  text-align: left;
+}
+
+.cw-markdown th {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  font-weight: 600;
+}
+
 .cw-msg.bot .cw-bub {
   background: var(--mist);
   border-bottom-left-radius: 4px;
