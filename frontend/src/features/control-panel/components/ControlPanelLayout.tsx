@@ -15,13 +15,7 @@ const NAVIGATION_ITEMS: NavItem[] = [
   { label: 'Widget Configuration', to: '/control-panel/widget-configuration' },
   { label: 'Chat Sessions', to: '/control-panel/chat-sessions' },
   { label: 'Hotel Information', to: '/control-panel/hotel-information' },
-  {
-    label: 'Agents',
-    children: [
-      { label: 'Default Agents', to: '/control-panel/agents/main' },
-      { label: 'Specialized Agents', to: '/control-panel/agents/specialized' },
-    ],
-  },
+  { label: 'Specialized Agents', to: '/control-panel/agents/specialized' },
 ];
 
 export function ControlPanelLayout() {
