@@ -1,6 +1,6 @@
 # HotelMate Agentic AI Platform: Database Design 
 
-This document describes the NoSQL database design for the HotelMate Agentic AI Platform. It follows the DFD (section 8, Data Stores) and the SRS. .
+This document describes the NoSQL database design for the HotelMate Agentic AI Platform. 
 
 ---
 
@@ -15,7 +15,7 @@ The platform uses **MongoDB** for seven collections, grouped into the three stor
 | Audit Store | `audit_logs` |
 | Hotel Policy Index (vector database) | `hotel_policy_index` |
 
-Not stored in this database: the uploaded files themselves (they stay in file storage), rooms, rates and bookings (they stay in the HotelMate PMS), payments (they stay in PayPlus, the platform keeps only the status), and agent, LLM and tool traces (they go to Langfuse). No card data is stored.
+Not stored in this database: the uploaded files themselves (they stay in file storage), rooms, rates and bookings (they stay in the HotelMate PMS), payments (they stay in PayPlus, the platform keeps only the status), and agent, LLM and tool traces (they go to Langfuse). The coordinator agent and the default agents are not stored either: they are part of the code and ship with each platform release. Only specialized agents are stored. No card data is stored.
 
 ## 2. Design rules
 
@@ -47,130 +47,155 @@ One document per user of the control panel.
 
 ### 3.2 `chatwidget_config` (Config Store)
 
-One document per hotel. It holds the widget identity, greeting, theme and recommendation chips. The platform default document may use `hotel_id: null`.
+One document per hotel. It holds the widget look and the recommendation chips.
 
 | Field | Type | Notes |
 |---|---|---|
 | `_id` | ObjectId | |
 | `hotel_id` | Int32 \| null | Unique. Null marks the platform default document |
-| `hotel_name` | String | Defaults to empty string; maximum 120 characters |
-| `logo_url` | String \| null | Maximum 2048 characters |
-| `theme` | Object (embedded) | All color values are `#RRGGBB` strings; stored nested under `theme` |
-| `theme.brand_color` | String | Default `#00aeef` |
-| `theme.text_color` | String | Default `#0d2b3b` |
-| `theme.muted_text_color` | String | Default `#566b78` |
-| `theme.soft_surface_color` | String | Default `#eef3f6` |
-| `theme.border_color` | String | Default `#d8e2e8` |
-| `theme.link_color` | String | Default `#00709f` |
-| `theme.surface_color` | String | Default `#ffffff` |
-| `theme.input_border_color` | String | Default `#b9c8d2` |
-| `theme.placeholder_color` | String | Default `#74868f` |
-| `theme.hover_surface_color` | String | Default `#e6f7fe` |
-| `theme.selected_surface_color` | String | Default `#eaf8fe` |
-| `theme.selected_border_color` | String | Default `#bfe9fa` |
-| `theme.scrollbar_color` | String | Default `#b7c7d1` |
-| `theme.scrollbar_hover_color` | String | Default `#93aab8` |
-| `theme.scrollbar_active_color` | String | Default `#6f8a99` |
-| `theme.danger_color` | String | Default `#b3261e` |
-| `theme.danger_surface_color` | String | Default `#fdf2f2` |
-| `theme.send_button_text_color` | String | Default `#ffffff` |
-| `theme.send_button_hover_color` | String | Default `#008ec3` |
-| `theme.shadow_color` | String | Default `#0d2b3b` |
-| `theme.overlay_color` | String | Default `#0d2b3b` |
-| `greeting` | String | Default greeting; maximum 300 characters |
+| `logo_url` | String \| null | |
+| `theme` | Object (embedded) | Twenty-one reusable colors, see below |
+| `theme.brand_color` | String | `#RRGGBB`, default `#00aeef`, CSS `--brand` |
+| `theme.text_color` | String | default `#0d2b3b`, CSS `--ink` |
+| `theme.muted_text_color` | String | default `#566b78`, CSS `--muted` |
+| `theme.soft_surface_color` | String | default `#eef3f6`, CSS `--mist` |
+| `theme.border_color` | String | default `#d8e2e8`, CSS `--line` |
+| `theme.link_color` | String | default `#00709f`, CSS `--link` |
+| `theme.surface_color` | String | default `#ffffff`, CSS `--surface-color`. Main surface, such as the widget and message backgrounds |
+| `theme.input_border_color` | String | default `#b9c8d2`, CSS `--input-border-color`. Border of the message input |
+| `theme.placeholder_color` | String | default `#74868f`, CSS `--placeholder-color`. Placeholder text in the message input |
+| `theme.hover_surface_color` | String | default `#e6f7fe`, CSS `--hover-surface-color`. Background of an item on hover |
+| `theme.selected_surface_color` | String | default `#eaf8fe`, CSS `--selected-surface-color`. Background of the selected item |
+| `theme.selected_border_color` | String | default `#bfe9fa`, CSS `--selected-border-color`. Border of the selected item |
+| `theme.scrollbar_color` | String | default `#b7c7d1`, CSS `--scrollbar-color`. Scrollbar thumb |
+| `theme.scrollbar_hover_color` | String | default `#93aab8`, CSS `--scrollbar-hover-color`. Scrollbar thumb on hover |
+| `theme.scrollbar_active_color` | String | default `#6f8a99`, CSS `--scrollbar-active-color`. Scrollbar thumb while dragged |
+| `theme.danger_color` | String | default `#b3261e`, CSS `--danger-color`. Error text and icons |
+| `theme.danger_surface_color` | String | default `#fdf2f2`, CSS `--danger-surface-color`. Error message background |
+| `theme.send_button_text_color` | String | default `#ffffff`, CSS `--send-button-text-color`. Text and icon on the send button |
+| `theme.send_button_hover_color` | String | default `#008ec3`, CSS `--send-button-hover-color`. Send button on hover |
+| `theme.shadow_color` | String | default `#0d2b3b`, CSS `--shadow-color`. Base color of shadows. CSS sets the opacity |
+| `theme.overlay_color` | String | default `#0d2b3b`, CSS `--overlay-color`. Base color of overlays. CSS sets the opacity |
 | `chips` | Array of Object (embedded) | Recommendation chips |
 | `chips[].chip_text` | String | Text shown on the chip |
-| `chips[].sort_order` | Int32 | Zero-based display order |
-| `chips[].is_active` | Bool | Defaults to true; inactive chips are omitted from widget responses |
+| `chips[].sort_order` | Int32 | Chips are shown in this order. Unique within the array (checked by the app) |
+| `chips[].is_active` | Bool | |
 
 **Indexes**
 - Unique `{ hotel_id }`
 
-**Stored values and widget response.** The backend saves the full theme object and stores chips as objects. The widget configuration API returns theme colors as top-level fields and converts active chip objects to strings. The export shows a hotel document with all 22 theme fields and five active chips.
+**Reusable colors.** One platform default document (`hotel_id` is null) holds the default colors above. A hotel document stores only the colors it overrides, and the app merges them over the default. A new theme color is a new key in `theme`, not a schema change.
 
-**Defaults.** The backend supplies defaults for every theme color, greeting and chips when building a configuration. A hotel document may store customized values; absent theme keys use the backend defaults when read.
+**Not stored.** Colors that CSS derives from these values stay in CSS, for example the opacity of shadows and overlays. Add fields only if hotels need to customize more.
 
 ### 3.3 `agents` (Config Store)
 
-One document per agent. It holds the eight main agents (shipped by platform release) and the specialized agents an Owner builds for one hotel.
+One document per specialized agent. A specialized agent is built by an Owner for one hotel. The coordinator agent and the default agents are **not** stored here. They are part of the codebase and ship with each platform release.
 
 | Field | Type | Notes |
 |---|---|---|
 | `_id` | ObjectId | |
-| `hotel_id` | Int32 \| null | Null for the supervisor and default agents |
-| `agent_type` | String | `supervisor` \| `default` \| `specialized` |
+| `hotel_id` | Int32 | Required. Every agent in this collection belongs to one hotel |
+| `agent_type` | String | Always `specialized`. Kept so the code can filter on it (`agent_type` = `specialized`) and so a new type can be added later |
 | `name` | String | Unique within the hotel |
-| `description` | String | Maximum 500 characters. Agents read it to choose who to hand a task to |
-| `instructions` | String | |
+| `description` | String | Maximum 500 characters. The coordinator reads it to choose which agent to call |
+| `instructions` | String | The agent's system prompt |
 | `status` | String | Suggested values: `draft` \| `live` \| `off` |
 | `tools` | Array of Object (embedded) | The tools this agent may call |
 | `tools[].tool_name` | String | The Python function name. Unique within the agent (checked by the model validator) |
-| `tools[].tool_description` | String | Required. Agents read it to decide whether to use the tool |
+| `tools[].tool_description` | String | Required. The agent reads it to decide whether to use the tool |
 | `tools[].function_location` | String | Module path of the function, for example `tools.pms.check_availability` |
 | `tools[].approval_status` | String | `draft` \| `tested` \| `approved`. Only approved tools run |
 
 **Indexes**
 - Unique `{ hotel_id, name }`
+- `{ hotel_id, agent_type, status }` (the coordinator loads the live specialized agents of its hotel)
 
 **Notes**
+- **Where each agent comes from.** The coordinator agent is built from the code when a chat session process starts. The default agents (availability check, rate plan selection, meal plan selection, hotel information, upselling, booking, payment) are also loaded from the code and work the same for every hotel. The coordinator reads only the `live` specialized agents of its own `hotel_id` from this collection.
 - A tool is a Python function found through `function_location`. Its type hints and docstring give the agent its inputs. The function source is not stored in the database, so every tool must point to code that ships with the platform.
-- The supervisor, default agents and their tools are fixed by the platform release. Only specialized agents can be changed in the control panel.
-- `DefaultAgent` and `DefaultAgentTool` are typed model variants for the platform-wide `agent_type=default`, `hotel_id=null` records; tools remain embedded in each agent document.
+- Only specialized agents can be changed in the control panel. The coordinator, the default agents and their tools change only with a platform release.
+- **Migration.** Existing documents with `agent_type` = `supervisor` or `default` are removed once, because those agents now live in the code.
 
 ### 3.4 `chat_sessions` (Chat Session Store)
 
-One document per chat. It holds the chat history that agents read at the start of a run.
+One document per chat. It holds the chat history, the state of the chat's coordinator process and the guest's rating of the chat. The backend creates the document and starts the process when the guest sends the first message of a chat. The same process then answers every later message of that chat.
 
 | Field | Type | Notes |
 |---|---|---|
 | `_id` | ObjectId | |
 | `session_id` | String | UUID |
-| `process_id` | String | Identifier of the current processing run for this chat session; updated for each run |
 | `hotel_id` | Int32 | |
 | `started_at` | Date | |
+| `coordinator_pid` | Int32 \| null | OS process ID of this chat's coordinator process. Set when the process starts, cleared when it stops |
+| `coordinator_status` | String | Suggested values: `starting` \| `running` \| `idle` \| `stopped` \| `failed` |
+| `last_active_at` | Date | Updated on every guest message. Used to stop idle processes |
+| `rating` | Int32 \| null | 1 to 5. Set once, when the guest rates the chat. Null until then |
+| `rating_comment` | String \| null | Optional free text from the guest. Masked like chat messages |
+| `rated_at` | Date \| null | When the guest rated |
 | `messages` | Array of Object (embedded) | Chat history only |
 | `messages[].role` | String | `guest` \| `assistant` |
 | `messages[].content` | String | Masked text |
 | `messages[].created_at` | Date | |
-| `rating` | Int32 \| null | Optional guest rating; integer from 1 to 5. A session can receive one rating only |
-| `rated_at` | Date \| null | Timestamp of rating submission |
 
 **Indexes**
 - Unique `{ hotel_id, session_id }` (the composite key)
-
-Ratings are stored on the chat session. The rating endpoint only updates sessions where `rating` is absent, preventing repeat submissions.
+- `{ hotel_id, coordinator_status, last_active_at }` (a cleanup job finds idle and failed processes)
+- `{ hotel_id, rating, started_at }` (the control panel filters low-rated chats)
 
 **Notes**
-- The DFD loads the history once at the start of a run (process 2.1) and writes it once at the end (process 2.6). Agents share no state object, fact table or task list.
+- Every guest message goes to the coordinator agent of the chat. The coordinator may call default or specialized agents, but it always writes the final answer. Agents never write to `messages[]`.
+- The coordinator process appends the guest message when it arrives and the final answer after the coordinator replies. It keeps the history in memory while the process lives and reloads it from this document if the process is restarted.
+- The rating belongs to the whole chat, so it is stored on the session document and not on a message. The guest can rate once. The value is written by the rating API, never by an agent.
+- `coordinator_pid` is valid only on the server that started the process. If the backend runs on more than one server, add a `coordinator_host` field next to it.
 - `messages[]` is bounded by the run limits and the chat retention period. If chats could grow close to the 16 MB document limit, move messages to their own collection.
 
 ### 3.5 `agent_states` (Chat Session Store)
 
-One document per booking attempt. It is the system's own record of the money and booking steps, written by the tools and by the background payment job, and read by governance (process 3.2). Agents never see it.
+One document per chat session. It is the **shared state** of the chat. The coordinator and every agent it calls read the same document, so what one agent learns (dates, guests, room, meal plan, rate plan) is available to the next without the guest repeating it. It also holds the system's own record of the money and booking steps. The platform allows one booking per chat session. A guest who wants another booking starts a new chat.
 
 | Field | Type | Notes |
 |---|---|---|
 | `_id` | ObjectId | |
 | `session_id` | String | Reference to `chat_sessions` |
 | `hotel_id` | Int32 | Reference to `chat_sessions` |
-| `step` | String | Suggested values: `summary_shown` \| `confirmed` \| `rechecked` \| `paid` \| `booked` |
-| `quote_amount` | Decimal128 | |
-| `quote_expires_at` | Date | |
-| `confirmed_at` | Date | |
-| `payment_status` | String | Suggested values: `none` \| `pending` \| `paid` \| `failed` |
-| `payment_ref` | String | PayPlus reference |
-| `idempotency_key` | String | Unique. Stops a repeated request from creating a second booking |
-| `pms_booking_id` | String | Set only when the PMS confirms the booking |
-| `recovery_status` | String | Suggested values: `none` \| `paid_no_booking` \| `resolved` |
+| `shared` | Object (embedded) | What the guest has chosen so far. Written by the coordinator and by agents, through tools only |
+| `shared.check_in` | Date \| null | |
+| `shared.check_out` | Date \| null | |
+| `shared.adults` | Int32 \| null | |
+| `shared.children` | Int32 \| null | |
+| `shared.room_type` | String \| null | |
+| `shared.meal_plan` | String \| null | |
+| `shared.rate_plan_id` | String \| null | The rate plan chosen from the PMS |
+| `shared.guest_name` | String \| null | |
+| `shared.guest_email` | String \| null | |
+| `booking_flow` | Object (embedded) | The money and booking steps. Written only by system tools and by the background payment job, never by an agent's own decision |
+| `booking_flow.step` | String | Suggested values: `summary_shown` \| `confirmed` \| `rechecked` \| `paid` \| `booked` |
+| `booking_flow.quote_amount` | Decimal128 | |
+| `booking_flow.quote_expires_at` | Date | |
+| `booking_flow.confirmed_at` | Date | |
+| `booking_flow.payment_status` | String | Suggested values: `none` \| `pending` \| `paid` \| `failed` |
+| `booking_flow.payment_ref` | String | PayPlus reference |
+| `booking_flow.idempotency_key` | String | Unique. Stops a repeated request from creating a second booking |
+| `booking_flow.pms_booking_id` | String | Set only when the PMS confirms the booking |
+| `booking_flow.recovery_status` | String | Suggested values: `none` \| `paid_no_booking` \| `resolved` |
+| `version` | Int32 | Starts at 1. Raised by 1 on every write |
+| `updated_by` | String | Name of the agent or job that wrote last |
 | `updated_at` | Date | |
 
 **Indexes**
-- Unique `{ hotel_id, idempotency_key }`
-- `{ hotel_id, session_id }`
-- `{ hotel_id, recovery_status }`
+- Unique `{ hotel_id, session_id }`
+- Unique `{ hotel_id, booking_flow.idempotency_key }`, partial: only documents that have an `idempotency_key`
+- `{ hotel_id, booking_flow.recovery_status }`
+
+**Rules**
+- **Read.** Any agent of the chat may read the whole document. Governance (process 3.2) reads it to check tool calls and replies.
+- **Write.** An agent changes `shared` only through a tool. Only system tools and the background payment job change `booking_flow`. The model can therefore never mark a booking as paid or booked by itself.
+- **Safe updates.** A write names the `version` it read. The update runs only if the stored `version` is still the same, then raises it by 1. If it is different, the write is refused, and the agent reads the document again before trying once more. Fields are changed one by one (for example `shared.meal_plan`), never by replacing the whole `shared` object.
+- `shared.guest_name` and `shared.guest_email` are personal data. They follow the same retention period and data request rules as the chat session.
 
 **Why this is its own collection and not embedded in `chat_sessions`**
-- The background payment job writes it after the chat has closed.
+- `chat_sessions` is written by the coordinator (messages). This collection is written by many agents and tools in the same run, and by the background payment job after the chat has closed. Separate documents avoid write conflicts on one growing document.
 - `idempotency_key` must be unique across all sessions.
 - Cases where payment was received but no booking was created are listed for the hotel across all sessions.
 
@@ -278,9 +303,9 @@ One document per version of one uploaded hotel information file in one language.
 
 | From | To | Type | How |
 |---|---|---|---|
-| `chat_sessions` | `agent_states` | One to many | Reference: `session_id` and `hotel_id` in `agent_states` |
+| `chat_sessions` | `agent_states` | One to one | Reference: `session_id` and `hotel_id` in `agent_states`. The shared state of the chat |
 | `chatwidget_config` | chips and theme | One to many, one to one | Embedded in the config document |
-| `agents` | tools | One to many | Embedded in the agent document |
+| `agents` | tools | One to many | Embedded in the agent document. Specialized agents only; the coordinator and default agents are in the code |
 | `chat_sessions` | messages | One to many | Embedded in the session document |
 | `audit_logs` | `users` | None | Plain `actor_email_address`, no reference |
 | `hotel_policy_index` | `hotel_information` | Many to one | Reference: `source_id` (the `_id` as a string) and `source_name` in each chunk |
