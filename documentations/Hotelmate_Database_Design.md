@@ -132,9 +132,13 @@ One document per chat. It holds the chat history that agents read at the start o
 | `messages[].role` | String | `guest` \| `assistant` |
 | `messages[].content` | String | Masked text |
 | `messages[].created_at` | Date | |
+| `rating` | Int32 \| null | Optional guest rating; integer from 1 to 5. A session can receive one rating only |
+| `rated_at` | Date \| null | Timestamp of rating submission |
 
 **Indexes**
 - Unique `{ hotel_id, session_id }` (the composite key)
+
+Ratings are stored on the chat session. The rating endpoint only updates sessions where `rating` is absent, preventing repeat submissions.
 
 **Notes**
 - The DFD loads the history once at the start of a run (process 2.1) and writes it once at the end (process 2.6). Agents share no state object, fact table or task list.
