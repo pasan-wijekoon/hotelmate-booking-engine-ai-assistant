@@ -8,7 +8,6 @@ import {
   HotelContextProvider,
   HotelInformationPage,
   LoginPage,
-  DefaultAgentsPage,
   SpecializedAgentsPage,
   WidgetConfigurationPage,
 } from './features/control-panel';
@@ -46,8 +45,7 @@ function App() {
           <Route path="hotel-information" element={<HotelInformationPage />} />
           <Route path="chat-sessions" element={<ChatSessionsPage />} />
           <Route path="agents">
-            <Route index element={<Navigate to="main" replace />} />
-            <Route path="main" element={<DefaultAgentsPage />} />
+            <Route index element={<Navigate to="specialized" replace />} />
             <Route path="specialized" element={<SpecializedAgentsPage />} />
           </Route>
         </Route>
