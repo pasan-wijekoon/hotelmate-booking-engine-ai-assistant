@@ -6,9 +6,8 @@ from pydantic import BaseModel, Field
 from backend.service.openrouter_chat_service import (
     OpenRouterConfigurationError,
     OpenRouterProviderError,
+    generate_openrouter_reply,
 )
-from backend.db.database import db_manager
-from backend.service.session_coordinator import coordinator_reply
 
 router = APIRouter(prefix="/api/chat", tags=["Guest Chat"])
 
@@ -34,14 +33,11 @@ async def generate_chat_reply(payload: ChatRequest) -> ChatResponse:
         raise HTTPException(status_code=422, detail="The last chat message must be from the guest.")
 
     try:
-        if db_manager.db is None:
-            raise HTTPException(status_code=503, detail="Database is unavailable.")
-        reply = await coordinator_reply(db_manager.db, payload.hotel_id, payload.session_id,
-            [message.model_dump() for message in payload.messages])
+        reply = await generate_openrouter_reply(
+            [message.model_dump() for message in payload.messages]
+        )
     except OpenRouterConfigurationError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except OpenRouterProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
     return ChatResponse(reply=reply)
