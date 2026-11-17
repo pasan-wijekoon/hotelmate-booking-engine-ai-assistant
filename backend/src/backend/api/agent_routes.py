@@ -57,7 +57,7 @@ def _store_tools(
     agent_name: str,
     existing_tools: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    root = Path(os.getenv("AGENT_TOOLS_DIR", "src/backend/tools/specialized_agent_tools")).resolve()
+    root = Path(os.getenv("AGENT_TOOLS_DIR", "src/backend/tools/")).resolve()
     existing_by_name = {
         tool.get("tool_name"): tool
         for tool in existing_tools or []
