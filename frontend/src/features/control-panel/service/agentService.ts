@@ -27,36 +27,6 @@ export interface Agent {
   tools: AgentTool[];
 }
 
-export async function getDefaultAgents(accessToken: string): Promise<Agent[]> {
-  const response = await fetch(`${BACKEND_API_BASE_URL}/api/control-panel/agents/default`, {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      Accept: 'application/json',
-    },
-  });
-
-  if (response.status === 401) {
-    throw new Error('Your session has expired. Please sign in again.');
-  }
-
-  if (!response.ok) {
-    const errorBody = await response.json().catch(() => null);
-    throw new Error(errorBody?.detail || 'Failed to load default agents.');
-  }
-
-  return response.json();
-}
-
-export async function createDefaultAgent(accessToken: string, agent: { name: string; description: string; instructions: string; tools: NewAgentTool[] }): Promise<Agent> {
-  const response = await fetch(`${BACKEND_API_BASE_URL}/api/control-panel/agents/default`, {
-    method: 'POST', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify(agent),
-  });
-  if (!response.ok) { const body = await response.json().catch(() => null); throw new Error(body?.detail || 'Failed to create default agent.'); }
-  return response.json();
-}
-
 export async function getSpecializedAgents(
   accessToken: string,
   hotelId?: number

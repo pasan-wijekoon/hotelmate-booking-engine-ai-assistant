@@ -8,7 +8,6 @@ export {
   HotelInformationPage,
   ChatSessionsPage,
   WidgetConfigurationPage,
-  DefaultAgentsPage,
   SpecializedAgentsPage,
 } from './pages';
 
