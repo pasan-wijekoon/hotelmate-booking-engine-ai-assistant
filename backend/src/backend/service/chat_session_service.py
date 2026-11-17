@@ -172,3 +172,15 @@ async def delete_chat_session(
     collection = db[COLLECTION_NAME]
     result = await collection.delete_one({"hotel_id": hotel_id, "session_id": session_id})
     return result.deleted_count > 0
+
+
+async def rate_chat_session(db: AsyncIOMotorDatabase, hotel_id: int, session_id: str, rating: int):
+    collection = db[COLLECTION_NAME]
+    result = await collection.update_one(
+        {"hotel_id": hotel_id, "session_id": session_id, "rating": {"$exists": False}},
+        {"$set": {"rating": rating, "rated_at": datetime.now(timezone.utc)}},
+    )
+    if result.modified_count:
+        return await get_chat_session_by_id(db, hotel_id, session_id)
+    existing = await collection.find_one({"hotel_id": hotel_id, "session_id": session_id})
+    return False if existing else None
