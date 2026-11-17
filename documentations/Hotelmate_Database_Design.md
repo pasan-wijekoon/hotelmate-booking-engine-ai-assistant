@@ -6,16 +6,18 @@ This document describes the NoSQL database design for the HotelMate Agentic AI P
 
 ## 1. Overview
 
-The platform uses **MongoDB** for seven collections, grouped into the three stores named in the DFD, and a **vector database** for the Hotel Policy Index used by RAG. That makes four stores and eight collections in all. MongoDB holds the hotel information sources (what the hotel uploaded, its status and its indexing state). The vector database holds only the searchable chunks built from them.
+The platform uses **MongoDB** for six collections, grouped into the three stores named in the DFD, and a **vector database** for the Hotel Policy Index used by RAG. That makes four stores and seven collections in all. MongoDB holds the hotel information sources (what the hotel uploaded, its status and its indexing state). The vector database holds only the searchable chunks built from them.
 
 | Store | Collections |
 |---|---|
-| Config Store | `users`, `chatwidget_config`, `agents`, `hotel_information` |
+| Config Store | `chatwidget_config`, `agents`, `hotel_information` |
 | Chat Session Store | `chat_sessions`, `agent_states` |
 | Audit Store | `audit_logs` |
 | Hotel Policy Index (vector database) | `hotel_policy_index` |
 
-Not stored in this database: the uploaded files themselves (they stay in file storage), rooms, rates and bookings (they stay in the HotelMate PMS), payments (they stay in PayPlus, the platform keeps only the status), and agent, LLM and tool traces (they go to Langfuse). The coordinator agent and the default agents are not stored either: they are part of the code and ship with each platform release. Only specialized agents are stored. No card data is stored.
+**Authentication.** The platform does **not** store users or credentials. All control-panel authentication is delegated to the HotelMate PMS via its `/api/auth/login` endpoint. The PMS issues the access token that every protected API call carries. The platform reads `hotel_id` and role claims from that token; it never manages passwords or sessions locally.
+
+Not stored in this database: users and credentials (managed by the HotelMate PMS), the uploaded files themselves (they stay in file storage), rooms, rates and bookings (they stay in the HotelMate PMS), payments (they stay in PayPlus, the platform keeps only the status), and agent, LLM and tool traces (they go to Langfuse). The coordinator agent and the default agents are not stored either: they are part of the code and ship with each platform release. Only specialized agents are stored. No card data is stored.
 
 ## 2. Design rules
 
@@ -28,24 +30,7 @@ Not stored in this database: the uploaded files themselves (they stay in file st
 
 ## 3. Collections
 
-### 3.1 `users` (Config Store)
-
-One document per user of the control panel.
-
-| Field | Type | Notes |
-|---|---|---|
-| `_id` | ObjectId | User ID |
-| `hotel_id` | Int32 \| null | Null for a SuperAdmin |
-| `email` | String | Unique |
-| `password` | String | Stores a hash, never plain text |
-| `role` | String | `superadmin` \| `owner` \| `admin` |
-| `status` | String | `active` \| `disabled` |
-
-**Indexes**
-- Unique `{ email }`
-- `{ hotel_id, role }`
-
-### 3.2 `chatwidget_config` (Config Store)
+### 3.1 `chatwidget_config` (Config Store)
 
 One document per hotel. It holds the widget look and the recommendation chips.
 
@@ -88,7 +73,7 @@ One document per hotel. It holds the widget look and the recommendation chips.
 
 **Not stored.** Colors that CSS derives from these values stay in CSS, for example the opacity of shadows and overlays. Add fields only if hotels need to customize more.
 
-### 3.3 `agents` (Config Store)
+### 3.2 `agents` (Config Store)
 
 One document per specialized agent. A specialized agent is built by an Owner for one hotel. The coordinator agent and the default agents are **not** stored here. They are part of the codebase and ship with each platform release.
 
@@ -117,7 +102,7 @@ One document per specialized agent. A specialized agent is built by an Owner for
 - Only specialized agents can be changed in the control panel. The coordinator, the default agents and their tools change only with a platform release.
 - **Migration.** Existing documents with `agent_type` = `supervisor` or `default` are removed once, because those agents now live in the code.
 
-### 3.4 `chat_sessions` (Chat Session Store)
+### 3.3 `chat_sessions` (Chat Session Store)
 
 One document per chat. It holds the chat history, the state of the chat's coordinator process and the guest's rating of the chat. The backend creates the document and starts the process when the guest sends the first message of a chat. The same process then answers every later message of that chat.
 
@@ -150,7 +135,7 @@ One document per chat. It holds the chat history, the state of the chat's coordi
 - `coordinator_pid` is valid only on the server that started the process. If the backend runs on more than one server, add a `coordinator_host` field next to it.
 - `messages[]` is bounded by the run limits and the chat retention period. If chats could grow close to the 16 MB document limit, move messages to their own collection.
 
-### 3.5 `agent_states` (Chat Session Store)
+### 3.4 `agent_states` (Chat Session Store)
 
 One document per chat session. It is the **shared state** of the chat. The coordinator and every agent it calls read the same document, so what one agent learns (dates, guests, room, meal plan, rate plan) is available to the next without the guest repeating it. It also holds the system's own record of the money and booking steps. The platform allows one booking per chat session. A guest who wants another booking starts a new chat.
 
@@ -199,7 +184,7 @@ One document per chat session. It is the **shared state** of the chat. The coord
 - `idempotency_key` must be unique across all sessions.
 - Cases where payment was received but no booking was created are listed for the hotel across all sessions.
 
-### 3.6 `audit_logs` (Audit Store)
+### 3.5 `audit_logs` (Audit Store)
 
 One document per audit event.
 
@@ -217,9 +202,9 @@ One document per audit event.
 
 **Notes**
 - Append-only. The application role has no update or delete rights. Keep records for at least 24 months.
-- There is no reference to `users`, so logs survive when a user is deleted.
+- `actor_email_address` is a plain string copied from the PMS token at the time of the event. There is no foreign-key reference to any user store because authentication is managed entirely by the PMS.
 
-### 3.7 `hotel_policy_index` (Hotel Policy Index, vector database)
+### 3.6 `hotel_policy_index` (Hotel Policy Index, vector database)
 
 One document per chunk of approved hotel information. The index answers guest questions about the hotel (policies, facilities, check-in and check-out, and so on). It holds only approved, guest-visible text.
 
@@ -247,7 +232,7 @@ One document per chunk of approved hotel information. The index answers guest qu
 - The index can be rebuilt at any time from `hotel_information`. The chunks are never the only copy of the hotel's information.
 - Which vector database to use (for example MongoDB Atlas Vector Search or a separate store such as ChromaDB) is not fixed by the SRS or DFD. The fields above work for any of them. In ChromaDB, `text` is the document, `embedding` is the vector, and `hotel_id`, `language`, `source_id`, `source_name`, `chunk_no` and `indexed_at` are the metadata. Every query must pass a `where` filter on `hotel_id` and `language`.
 
-### 3.8 `hotel_information` (Config Store)
+### 3.7 `hotel_information` (Config Store)
 
 One document per version of one uploaded hotel information file in one language. The hotel uploads it in the control panel, the backend checks it, and after approval the indexing job turns it into chunks in `hotel_policy_index`. This collection is the source of truth. The vector index is built from it.
 
@@ -273,8 +258,8 @@ One document per version of one uploaded hotel information file in one language.
 | `indexing.embedding_model` | String | Model used. A new model means re-index |
 | `indexing.indexed_at` | Date \| null | |
 | `indexing.error` | String \| null | Short reason when `failed`. Never contains source text |
-| `created_by` | ObjectId | Reference to `users` |
-| `approved_by` | ObjectId \| null | Reference to `users` |
+| `created_by` | String | Email address of the PMS user who uploaded (from their token). Plain string — no foreign key |
+| `approved_by` | String \| null | Email address of the PMS user who approved. Plain string — no foreign key |
 | `approved_at` | Date \| null | |
 | `created_at` | Date | |
 | `updated_at` | Date | |
@@ -307,6 +292,6 @@ One document per version of one uploaded hotel information file in one language.
 | `chatwidget_config` | chips and theme | One to many, one to one | Embedded in the config document |
 | `agents` | tools | One to many | Embedded in the agent document. Specialized agents only; the coordinator and default agents are in the code |
 | `chat_sessions` | messages | One to many | Embedded in the session document |
-| `audit_logs` | `users` | None | Plain `actor_email_address`, no reference |
+| `audit_logs` | (none) | None | `actor_email_address` is a plain string from the PMS token; no foreign-key reference |
 | `hotel_policy_index` | `hotel_information` | Many to one | Reference: `source_id` (the `_id` as a string) and `source_name` in each chunk |
-| `hotel_information` | `users` | Many to one | Reference: `created_by` and `approved_by` |
+| `hotel_information` | (none) | None | `created_by` and `approved_by` are plain email strings from the PMS token; no foreign-key reference |
