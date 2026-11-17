@@ -29,6 +29,8 @@ class ChatSession(MongoBaseModel):
     )
     messages: list[ChatMessage] = Field(default_factory=list, description="Chat message history")
     coordinator: Optional[dict] = Field(default=None, description="Coordinator OS process metadata")
+    rating: Optional[int] = Field(default=None, ge=1, le=5, description="Guest rating from 1 to 5 stars")
+    rated_at: Optional[datetime] = Field(default=None, description="Timestamp when guest submitted rating")
 
 
 class ChatSessionCreate(BaseModel):
