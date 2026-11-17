@@ -4,7 +4,6 @@ from unittest.mock import AsyncMock
 from fastapi.testclient import TestClient
 
 from backend.api import chat_routes
-from backend.db.database import db_manager
 from backend.main import app
 from backend.service.openrouter_chat_service import (
     OpenRouterConfigurationError,
@@ -14,8 +13,8 @@ from backend.service.openrouter_chat_service import (
 client = TestClient(app)
 
 
-def test_generate_chat_reply(mock_coordinator):
-    mock_coordinator.return_value = "Welcome to our hotel."
+def test_generate_chat_reply(mock_openrouter):
+    mock_openrouter.return_value = "Welcome to our hotel."
     response = client.post(
         "/api/chat/generate",
         json={
@@ -29,15 +28,12 @@ def test_generate_chat_reply(mock_coordinator):
 
     assert response.status_code == 200
     assert response.json() == {"reply": "Welcome to our hotel."}
-    mock_coordinator.assert_awaited_once_with(
-        db_manager.db,
-        1,
-        "session-1",
+    mock_openrouter.assert_awaited_once_with(
         [{"role": "user", "content": "Hello"}],
     )
 
 
-def test_generate_chat_reply_requires_last_turn_from_guest(mock_coordinator):
+def test_generate_chat_reply_requires_last_turn_from_guest(mock_openrouter):
     response = client.post(
         "/api/chat/generate",
         json={
@@ -48,11 +44,11 @@ def test_generate_chat_reply_requires_last_turn_from_guest(mock_coordinator):
     )
 
     assert response.status_code == 422
-    mock_coordinator.assert_not_awaited()
+    mock_openrouter.assert_not_awaited()
 
 
-def test_generate_chat_reply_reports_missing_openrouter_configuration(mock_coordinator):
-    mock_coordinator.side_effect = OpenRouterConfigurationError(
+def test_generate_chat_reply_reports_missing_openrouter_configuration(mock_openrouter):
+    mock_openrouter.side_effect = OpenRouterConfigurationError(
         "OpenRouter is not configured."
     )
     response = client.post(
@@ -68,8 +64,8 @@ def test_generate_chat_reply_reports_missing_openrouter_configuration(mock_coord
     assert response.json()["detail"] == "OpenRouter is not configured."
 
 
-def test_generate_chat_reply_reports_provider_failure(mock_coordinator):
-    mock_coordinator.side_effect = OpenRouterProviderError(
+def test_generate_chat_reply_reports_provider_failure(mock_openrouter):
+    mock_openrouter.side_effect = OpenRouterProviderError(
         "OpenRouter could not generate a response."
     )
     response = client.post(
@@ -86,8 +82,7 @@ def test_generate_chat_reply_reports_provider_failure(mock_coordinator):
 
 
 @pytest.fixture
-def mock_coordinator(monkeypatch):
+def mock_openrouter(monkeypatch):
     mock = AsyncMock(return_value="Test response")
-    monkeypatch.setattr(db_manager, "db", object())
-    monkeypatch.setattr(chat_routes, "coordinator_reply", mock)
+    monkeypatch.setattr(chat_routes, "generate_openrouter_reply", mock)
     return mock
