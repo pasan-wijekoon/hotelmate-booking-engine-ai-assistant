@@ -2,6 +2,14 @@ import type { ChatSession, ChatMessage } from '../types/chat';
 
 const BACKEND_BASE = (import.meta.env.VITE_BACKEND_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
 
+export async function submitSessionRating(hotelId: number, sessionId: string, rating: number): Promise<void> {
+  const res = await fetch(`${BACKEND_BASE}/api/chat-sessions/${encodeURIComponent(sessionId)}/rating`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ hotel_id: hotelId, rating }),
+  });
+  if (!res.ok) throw new Error(res.status === 409 ? 'This chat has already been rated.' : 'Could not submit rating.');
+}
+
 export interface RemoteSession {
   _id?: string;
   hotel_id: number;

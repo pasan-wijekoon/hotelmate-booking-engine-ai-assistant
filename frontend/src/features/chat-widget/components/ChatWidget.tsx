@@ -18,6 +18,7 @@ import {
 import type { WidgetConfig } from '../../../services/widgetConfigService';
 import { generateTranscriptText, exportChatAsTxt } from '../utils/formatters';
 import '../../../styles/chat-widget.css';
+import { submitSessionRating } from '../service/chatSessionSyncService';
 
 export const ChatWidget: React.FC = () => {
   const [widgetConfig, setWidgetConfig] = useState<WidgetConfig>(DEFAULT_WIDGET_CONFIG);
@@ -29,6 +30,11 @@ export const ChatWidget: React.FC = () => {
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [inputText, setInputText] = useState('');
   const [exportError, setExportError] = useState('');
+  const [ratingOpen, setRatingOpen] = useState(false);
+  const [rating, setRating] = useState(0);
+  const [rated, setRated] = useState(false);
+  const [ratedSessionId, setRatedSessionId] = useState<string | null>(null);
+  const [ratingError, setRatingError] = useState('');
 
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -128,6 +134,11 @@ export const ChatWidget: React.FC = () => {
   const hasUserMessages = messages.some((m: ChatMessage) => m.role === 'user');
 
   const activeSession = sessions.find((s: ChatSession) => s.id === activeSessionId);
+  const handleRatingSubmit = async () => {
+    if (!activeSessionId || rating < 1 || ratedSessionId === activeSessionId) return;
+    try { await submitSessionRating(chatConfig.hotelId, activeSessionId, rating); setRated(true); setRatedSessionId(activeSessionId); setRatingOpen(false); }
+    catch (error) { setRatingError(error instanceof Error ? error.message : 'Could not submit rating.'); }
+  };
 
   // Export chat as .txt
   const handleExportTxt = useCallback(async () => {
@@ -223,7 +234,10 @@ export const ChatWidget: React.FC = () => {
           onExportTxt={handleExportTxt}
           onToggleSound={toggleSound}
           onDeleteCurrentChat={handleDeleteCurrentChat}
+          onRateChat={() => { setRatingError(''); setRatingOpen(true); }}
         />
+        {ratingOpen && <div className="cw-modal" onMouseDown={e => { if (e.target === e.currentTarget) setRatingOpen(false); }}><div className="cw-card cw-rating" role="dialog" aria-modal="true" aria-labelledby="cwRatingTitle"><h2 id="cwRatingTitle">Rate this chat</h2><p>How was your experience?</p><div className="cw-rating-stars" role="group" aria-label="Choose a rating from one to five stars">{[1,2,3,4,5].map(star => <button key={star} type="button" aria-label={`${star} star${star > 1 ? 's' : ''}`} aria-pressed={rating === star} onClick={() => setRating(star)}>{star <= rating ? '★' : '☆'}</button>)}</div>{ratingError && <p className="cw-err" role="alert">{ratingError}</p>}<div className="cw-mact"><button type="button" onClick={() => setRatingOpen(false)}>Cancel</button><button type="button" className="cw-solid" disabled={!rating} onClick={() => void handleRatingSubmit()}>Submit rating</button></div></div></div>}
+        {rated && ratedSessionId === activeSessionId && <span aria-live="polite">Thanks for rating this chat.</span>}
         {exportError && <p className="cw-err" role="alert">{exportError}</p>}
         {configError && <p className="cw-err" role="alert">{configError}</p>}
 
