@@ -7,6 +7,7 @@ interface ChatMenuProps {
   onExportTxt: () => void;
   onToggleSound: () => void;
   onDeleteCurrentChat: () => void;
+  onRateChat: () => void;
   soundOn: boolean;
   hasUserMessages: boolean;
 }
@@ -18,6 +19,7 @@ export const ChatMenu: React.FC<ChatMenuProps> = ({
   onExportTxt,
   onToggleSound,
   onDeleteCurrentChat,
+  onRateChat,
   soundOn,
   hasUserMessages
 }) => {
@@ -48,6 +50,8 @@ export const ChatMenu: React.FC<ChatMenuProps> = ({
   return (
     <div className="cw-menu" ref={menuRef} role="menu">
 
+      
+
       <button
         type="button"
         role="menuitem"
@@ -58,6 +62,11 @@ export const ChatMenu: React.FC<ChatMenuProps> = ({
       >
         {soundOn ? 'Turn sound off' : 'Turn sound on'}
       </button>
+
+      <button
+        type="button" role="menuitem" disabled={!hasUserMessages}
+        onClick={() => { onClose(); onRateChat(); }}
+      >Rate this chat</button>
 
       <button
         type="button"
