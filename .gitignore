@@ -62,6 +62,7 @@ __pycache__/
 
 # Packaging & build artifacts
 backend/build/
+backend/src/backend/tools/specialized_agents/
 backend/develop-eggs/
 backend/downloads/
 backend/eggs/
