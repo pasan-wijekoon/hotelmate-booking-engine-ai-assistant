@@ -11,6 +11,7 @@ from backend.service.chat_session_service import (
     get_chat_sessions,
     get_chat_session_by_id,
     delete_chat_session,
+    rate_chat_session,
 )
 
 router = APIRouter(prefix="/api/chat-sessions", tags=["Chat Sessions"])
@@ -37,6 +38,11 @@ class MessageAppendRequest(BaseModel):
     text: Optional[str] = None
     created_at: Optional[datetime] = None
     t: Optional[int] = None
+
+
+class SessionRatingRequest(BaseModel):
+    hotel_id: int
+    rating: int = Field(..., ge=1, le=5)
 
 
 def _get_db():
@@ -84,6 +90,16 @@ async def append_message(session_id: str, payload: MessageAppendRequest):
         content=content,
         created_at=created_at,
     )
+    return {"success": True, "session": result}
+
+
+@router.post("/{session_id}/rating")
+async def submit_rating(session_id: str, payload: SessionRatingRequest):
+    result = await rate_chat_session(_get_db(), payload.hotel_id, session_id, payload.rating)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Chat session not found.")
+    if result is False:
+        raise HTTPException(status_code=409, detail="This chat session has already been rated.")
     return {"success": True, "session": result}
 
 
