@@ -7,6 +7,7 @@ from backend.db.database import db_manager
 from backend.models.chat_session import MessageRole
 from backend.service.chat_session_service import (
     upsert_chat_session,
+    get_chat_session_by_id,
     append_message_to_session,
     get_chat_sessions,
     get_chat_session_by_id,
@@ -51,12 +52,27 @@ def _get_db():
     return db_manager.db
 
 
+@router.post("")
+async def create_session(payload: SessionUpsertRequest):
+    """Create a new chat session."""
+    db = _get_db()
+    existing = await get_chat_session_by_id(db, payload.hotel_id, payload.session_id)
+    if existing:
+        raise HTTPException(status_code=409, detail="Chat session already exists.")
+    messages_data = [m.model_dump() for m in payload.messages] if payload.messages else []
+    result = await upsert_chat_session(db, payload.hotel_id, payload.session_id, payload.started_at, messages_data)
+    return {"success": True, "session": result}
+
+
 @router.put("/{session_id}")
-async def sync_or_create_session(session_id: str, payload: SessionUpsertRequest):
+async def sync_session(session_id: str, payload: SessionUpsertRequest):
     """
     Upserts a chat session and optionally synchronizes all messages for that session.
     """
     db = _get_db()
+    existing = await get_chat_session_by_id(db, payload.hotel_id, session_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Chat session not found.")
     messages_data = [m.model_dump() for m in payload.messages] if payload.messages else []
     result = await upsert_chat_session(
         db=db,
