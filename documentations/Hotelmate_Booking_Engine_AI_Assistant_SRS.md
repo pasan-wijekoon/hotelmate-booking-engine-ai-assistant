@@ -113,8 +113,6 @@ The pilot is the first live period, before general availability. Values marked "
 
 Requirements are grouped by feature, so everything about one scenario sits together. IDs (FR-xx, AI-xx) are not in number order.
 
-IDs that are not used and shall not be reused: AI-13, FR-65, NFR-44, NFR-47, NFR-60, FR-117 to FR-120, FR-124, FR-125, FR-135, FR-140, FR-144, FR-185 and FR-258. IDs that moved to section 3 as non-functional requirements shall also not be reused in section 2: FR-180, FR-181, FR-272, FR-273, FR-274, FR-275, FR-276 (removed with the hotel onboarding and go-live section), FR-03, FR-17, AI-05, FR-133, FR-270, FR-71, FR-114, FR-213, FR-288, FR-194, FR-82, FR-196, AI-10, FR-198, FR-197, FR-200, FR-202, FR-105, FR-112, FR-100, FR-199, FR-97, FR-201, FR-182, FR-106, FR-191, FR-192, FR-267, FR-268, FR-195, FR-287, FR-190, FR-186, FR-184, FR-254, FR-12, AI-14, AI-15, AI-16, FR-189, FR-104, FR-109, FR-110, FR-111, FR-193.
-
 ### 2.1 Chat widget
 
 The chat window on the booking page: what guests are told, and the basic controls.
