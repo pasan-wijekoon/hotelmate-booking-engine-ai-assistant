@@ -111,12 +111,8 @@ OLLAMA_BASE_URL=http://localhost:11434
 OLLAMA_MODEL=mistral
 
 # PMS Integration
-PMS_API_BASE_URL=https://api.hotelmate.example.com/v1
-PMS_API_KEY=your_hotelmate_pms_key
-
-# Payment Gateway
-PAYPLUS_API_URL=https://api.payplus.example.com
-PAYPLUS_API_KEY=your_payplus_key
+HotelMate_PMS_BASE_URL=https://api.hotelmate.example.com
+HotelMate_PMS_ACCESS_TOKEN=your_hotelmate_pms_token
 
 # Observability
 LANGFUSE_PUBLIC_KEY=your_langfuse_public_key
@@ -124,6 +120,11 @@ LANGFUSE_SECRET_KEY=your_langfuse_secret_key
 LANGFUSE_HOST=http://localhost:3000
 
 ```
+
+The Payment agent currently creates hosted PayPlus sessions through
+`POST /api/payplus/payment-session`. It does not accept card details, process
+webhooks, poll payment status, or create the PMS booking after payment; those
+flows require additional provider contracts and orchestration.
 
 ---
 
