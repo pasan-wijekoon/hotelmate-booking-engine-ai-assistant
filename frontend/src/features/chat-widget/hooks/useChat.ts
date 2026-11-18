@@ -2,9 +2,10 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import type { ChatSession, ChatMessage, ChatConfig } from '../types/chat';
 import { DEFAULT_CONFIG } from '../types/chat';
 import { loadChatData, saveChatData, createNewSession } from '../service/chatStorage';
-import { requestAssistantReply } from '../service/openRouterChatService';
+import { streamMockReply } from '../service/mockChatService';
 import { generateId, autoGenerateTitle } from '../utils/formatters';
 import {
+  createSessionOnBackend,
   syncSessionToBackend,
   appendMessageToBackend,
   deleteSessionFromBackend,
@@ -105,7 +106,7 @@ export const useChat = ({
       sessions: [newSession, ...prev.sessions]
     }));
     // Sync new session to database
-    syncSessionToBackend(config.hotelId, newSession);
+    createSessionOnBackend(config.hotelId, newSession);
   }, [isBusy, messages, config.greeting, config.hotelId]);
 
   const deleteSession = useCallback((id: string) => {
@@ -190,8 +191,10 @@ export const useChat = ({
         const history = [...(activeSession?.msgs ?? []), userMsg]
           .filter(message => message.text.trim())
           .slice(-20);
-        liveMessage.text = await requestAssistantReply(config.hotelId, activeSession?.id ?? '', history, controller.signal);
-        setStreamingMessage({ ...liveMessage });
+        await streamMockReply(history.at(-1)?.text ?? '', chunk => {
+          liveMessage.text += chunk;
+          setStreamingMessage({ ...liveMessage });
+        }, controller.signal);
       } catch (err: unknown) {
         if ((err as Error)?.name === 'AbortError' || controller.signal.aborted) {
           isAborted = true;
