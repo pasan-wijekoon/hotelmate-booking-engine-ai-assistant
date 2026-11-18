@@ -41,6 +41,10 @@ class SharedState(MongoBaseModel):
     rate_plan_id: Optional[str] = Field(default=None, description="Rate plan chosen from the PMS")
     guest_name: Optional[str] = Field(default=None, description="Personal data — follows retention policy")
     guest_email: Optional[str] = Field(default=None, description="Personal data — follows retention policy")
+    selected_package_ids: list[int] = Field(
+        default_factory=list,
+        description="PMS package IDs selected for the current booking",
+    )
 
 
 class BookingFlow(MongoBaseModel):
