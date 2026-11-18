@@ -1,0 +1,280 @@
+from __future__ import annotations
+
+import hashlib
+import re
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from backend.tools.default_agent_tools.availability_check_agent_tools import (
+    check_room_availability,
+)
+from backend.tools.default_agent_tools.ratePlan_Selection_agent_tools import (
+    calculate_hotel_rate,
+)
+
+
+_CARD_DATA_PATTERN = re.compile(
+    r"(?i)(?:\b(?:card|cc|credit\s+card|cvc|cvv|security\s+code)\b"
+    r".{0,30}\b\d[\d\s-]{3,}\b|\b\d{12,19}\b)"
+)
+_EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_PHONE_PATTERN = re.compile(r"^\+?[0-9][0-9\s().-]{6,24}$")
+
+
+class PMSBookingError(RuntimeError):
+    """Raised when the PMS booking contract cannot safely be used."""
+
+
+def _positive_int(value: Any, field_name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError(f"{field_name} must be a positive integer.")
+    return value
+
+
+def _non_negative_int(value: Any, field_name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{field_name} must be a non-negative integer.")
+    return value
+
+
+def _stay_date(value: Any, field_name: str) -> date:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field_name} is required.")
+    raw = value.strip().replace("Z", "+00:00")
+    try:
+        parsed = datetime.fromisoformat(raw)
+        return parsed.date()
+    except ValueError:
+        try:
+            return date.fromisoformat(raw)
+        except ValueError as exc:
+            raise ValueError(f"{field_name} must be an ISO date (YYYY-MM-DD).") from exc
+
+
+def _money(value: Any, field_name: str) -> Decimal:
+    try:
+        amount = Decimal(str(value))
+    except (InvalidOperation, ValueError, TypeError) as exc:
+        raise ValueError(f"{field_name} must be a valid amount.") from exc
+    if not amount.is_finite() or amount < 0:
+        raise ValueError(f"{field_name} must be a non-negative amount.")
+    return amount.quantize(Decimal("0.01"))
+
+
+def _mask(value: str, visible: int = 2) -> str:
+    if not value:
+        return ""
+    return value[:visible] + ("*" * max(0, len(value) - visible))
+
+
+def _validate_contact(guest_name: Any, guest_email: Any, guest_phone: Any) -> dict[str, str]:
+    if not isinstance(guest_name, str) or not guest_name.strip():
+        raise ValueError("guest_name is required.")
+    if not isinstance(guest_email, str) or not _EMAIL_PATTERN.fullmatch(guest_email.strip()):
+        raise ValueError("guest_email must be a valid email address.")
+    if not isinstance(guest_phone, str) or not _PHONE_PATTERN.fullmatch(guest_phone.strip()):
+        raise ValueError("guest_phone must be a valid phone number.")
+    return {
+        "guest_name": guest_name.strip(),
+        "guest_email": guest_email.strip(),
+        "guest_phone": guest_phone.strip(),
+    }
+
+
+def _validate_notes(notes: Any) -> str | None:
+    if notes is None:
+        return None
+    if not isinstance(notes, str):
+        raise ValueError("special_requests must be text.")
+    cleaned = notes.strip()
+    if len(cleaned) > 950:
+        raise ValueError("special_requests must be 950 characters or fewer.")
+    if _CARD_DATA_PATTERN.search(cleaned):
+        raise ValueError("special_requests must not contain payment-card data.")
+    return cleaned or None
+
+
+def _summary_hash(summary: dict[str, Any]) -> str:
+    fields = (
+        summary["hotel_id"],
+        summary["room_type_id"],
+        summary["rate_plan_id"],
+        summary.get("meal_plan_id"),
+        summary["check_in"],
+        summary["check_out"],
+        summary["adults"],
+        summary["children"],
+        summary["package_total"],
+        summary["total_amount"],
+        summary["currency_code"],
+    )
+    return hashlib.sha256("|".join(map(str, fields)).encode("utf-8")).hexdigest()
+
+
+def prepare_booking_summary(
+    hotel_id: int,
+    room_type_id: int,
+    rate_plan_id: int,
+    check_in: str,
+    check_out: str,
+    adults: int,
+    children: int = 0,
+    meal_plan_id: int | None = None,
+    package_total: int | float | str | Decimal = 0,
+    total_amount: int | float | str | Decimal | None = None,
+    currency_code: str = "USD",
+    guest_name: str | None = None,
+    guest_email: str | None = None,
+    guest_phone: str | None = None,
+    special_requests: str | None = None,
+) -> dict[str, Any]:
+    """Validate and normalize the exact booking summary requiring confirmation."""
+    try:
+        hotel_id = _positive_int(hotel_id, "hotel_id")
+        room_type_id = _positive_int(room_type_id, "room_type_id")
+        rate_plan_id = _positive_int(rate_plan_id, "rate_plan_id")
+        if meal_plan_id is not None:
+            meal_plan_id = _positive_int(meal_plan_id, "meal_plan_id")
+        adults = _positive_int(adults, "adults")
+        children = _non_negative_int(children, "children")
+        check_in_date = _stay_date(check_in, "check_in")
+        check_out_date = _stay_date(check_out, "check_out")
+        if check_out_date <= check_in_date:
+            raise ValueError("check_out must be after check_in.")
+        if not isinstance(currency_code, str) or not currency_code.strip():
+            raise ValueError("currency_code is required.")
+        package_amount = _money(package_total, "package_total")
+        if total_amount is None:
+            raise ValueError("total_amount is required.")
+        total = _money(total_amount, "total_amount")
+        contact = None
+        if any(value is not None for value in (guest_name, guest_email, guest_phone)):
+            contact = _validate_contact(guest_name, guest_email, guest_phone)
+        notes = _validate_notes(special_requests)
+    except ValueError as exc:
+        return {"success": False, "error": str(exc), "summary": None}
+
+    summary = {
+        "hotel_id": hotel_id,
+        "room_type_id": room_type_id,
+        "rate_plan_id": rate_plan_id,
+        "meal_plan_id": meal_plan_id,
+        "check_in": check_in_date.isoformat(),
+        "check_out": check_out_date.isoformat(),
+        "nights": (check_out_date - check_in_date).days,
+        "adults": adults,
+        "children": children,
+        "package_total": str(package_amount),
+        "total_amount": str(total),
+        "currency_code": currency_code.strip().upper(),
+        "special_requests": notes,
+        "contact": (
+            {
+                "guest_name": _mask(contact["guest_name"]),
+                "guest_email": _mask(contact["guest_email"], 1),
+                "guest_phone": _mask(contact["guest_phone"], 3),
+            }
+            if contact
+            else None
+        ),
+    }
+    summary["confirmation_token"] = _summary_hash(summary)
+    return {"success": True, "summary": summary}
+
+
+async def recheck_booking(
+    hotel_id: int,
+    room_type_id: int,
+    rate_plan_id: int,
+    check_in: str,
+    check_out: str,
+    adults: int,
+    children: int = 0,
+    meal_plan_id: int | None = None,
+    currency_code: str = "USD",
+) -> dict[str, Any]:
+    """Re-check live room availability and rate immediately before confirmation."""
+    try:
+        _positive_int(hotel_id, "hotel_id")
+        _positive_int(room_type_id, "room_type_id")
+        _positive_int(rate_plan_id, "rate_plan_id")
+        _positive_int(adults, "adults")
+        _non_negative_int(children, "children")
+        _stay_date(check_in, "check_in")
+        _stay_date(check_out, "check_out")
+    except ValueError as exc:
+        return {"success": False, "error": str(exc), "available": False}
+
+    availability = await check_room_availability(
+        hotel_id, check_in, check_out, room_type_id
+    )
+    if not availability.get("success") or not availability.get("available"):
+        return {
+            "success": availability.get("success", False),
+            "error": availability.get("error")
+            or "The selected room is no longer available.",
+            "available": False,
+            "availability": availability,
+        }
+
+    rate = await calculate_hotel_rate(
+        hotel_id=hotel_id,
+        rate_plan_id=rate_plan_id,
+        currency_code=currency_code,
+        meal_plan_id=meal_plan_id,
+        room_type_id=room_type_id,
+        start_date=check_in,
+        end_date=check_out,
+        pax_count=adults + children,
+    )
+    if not rate.get("success"):
+        return {
+            "success": False,
+            "error": rate.get("error") or "The selected rate could not be re-checked.",
+            "available": True,
+            "availability": availability,
+            "rate": rate,
+        }
+    return {
+        "success": True,
+        "available": True,
+        "availability": availability,
+        "rate": rate,
+    }
+
+
+async def create_booking(
+    summary: dict[str, Any],
+    confirmation_token: str,
+    idempotency_key: str,
+) -> dict[str, Any]:
+    """
+    Enforce the final booking boundary.
+
+    The supplied Swagger document has no guest-facing reservation-create operation
+    or complete create payload. It is unsafe to repurpose booking-feed/webhook
+    endpoints, so this tool reports the contract gap instead of making a write.
+    """
+    if not isinstance(summary, dict) or not summary:
+        return {"success": False, "error": "A booking summary is required.", "booking": None}
+    if not isinstance(confirmation_token, str) or confirmation_token != summary.get(
+        "confirmation_token"
+    ):
+        return {
+            "success": False,
+            "error": "The booking summary must be explicitly confirmed and unchanged.",
+            "booking": None,
+        }
+    if not isinstance(idempotency_key, str) or not idempotency_key.strip():
+        return {"success": False, "error": "idempotency_key is required.", "booking": None}
+    return {
+        "success": False,
+        "error": (
+            "The HotelMate PMS Swagger contract does not expose a supported "
+            "guest-booking creation operation."
+        ),
+        "error_code": "reservation_create_contract_missing",
+        "booking": None,
+        "idempotency_key": idempotency_key.strip(),
+    }
