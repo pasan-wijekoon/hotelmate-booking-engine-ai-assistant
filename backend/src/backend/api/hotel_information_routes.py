@@ -11,7 +11,6 @@ from pydantic import BaseModel
 
 from backend.config import (
     BASE_DIR,
-    LEGACY_HOTEL_INFORMATION_UPLOAD_DIR,
     HOTEL_INFORMATION_UPLOAD_DIR,
     OLLAMA_EMBEDDING_MODEL,
 )
@@ -94,7 +93,7 @@ def _resolve_source_file(file_metadata: dict) -> Path:
         return file_path
 
     file_path = (BASE_DIR / stored_path).resolve()
-    legacy_root = LEGACY_HOTEL_INFORMATION_UPLOAD_DIR.resolve()
+    legacy_root = (BASE_DIR / "data" / "hotel_information_uploads").resolve()
     try:
         legacy_relative_path = file_path.relative_to(legacy_root)
     except ValueError:

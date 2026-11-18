@@ -28,12 +28,10 @@ DATA_DIR: Path = BASE_DIR / "data" / "transcripts"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 
-LEGACY_HOTEL_INFORMATION_UPLOAD_DIR: Path = BASE_DIR / "data" / "hotel_information_uploads"
 raw_upload_dir = os.getenv("HOTEL_INFORMATION_UPLOAD_DIR", "").strip()
 HOTEL_INFORMATION_UPLOAD_DIR: Path = (
     Path(raw_upload_dir).expanduser()
-    if raw_upload_dir
-    else LEGACY_HOTEL_INFORMATION_UPLOAD_DIR
+   
 )
 if not HOTEL_INFORMATION_UPLOAD_DIR.is_absolute():
     HOTEL_INFORMATION_UPLOAD_DIR = BASE_DIR / HOTEL_INFORMATION_UPLOAD_DIR
@@ -42,7 +40,3 @@ HOTEL_INFORMATION_VECTOR_DIR: Path = Path(
 )
 OLLAMA_BASE_URL: str = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
 OLLAMA_EMBEDDING_MODEL: str = os.getenv("OLLAMA_EMBEDDING_MODEL", "nomic-embed-text").strip()
-OPENROUTER_API_KEY: str = os.getenv("OPENROUTER_API_KEY", "").strip()
-OPENROUTER_MODEL: str = os.getenv(
-    "OPENROUTER_MODEL", "google/gemma-4-26b-a4b-it"
-).strip()
