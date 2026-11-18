@@ -25,7 +25,7 @@ export interface RemoteSession {
 /**
  * Upsert or synchronize an entire chat session and its current messages.
  */
-export async function syncSessionToBackend(
+export async function createSessionOnBackend(
   hotelId: number,
   session: ChatSession
 ): Promise<boolean> {
@@ -40,14 +40,31 @@ export async function syncSessionToBackend(
       })),
     };
 
-    const res = await fetch(`${BACKEND_BASE}/api/chat-sessions/${encodeURIComponent(session.id)}`, {
-      method: 'PUT',
+    const res = await fetch(`${BACKEND_BASE}/api/chat-sessions`, {
+      method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(payload),
     });
 
+    return res.ok;
+  } catch (err) {
+    console.warn(`[chatSync] Could not sync session ${session.id}:`, err);
+    return false;
+  }
+}
+
+export async function syncSessionToBackend(hotelId: number, session: ChatSession): Promise<boolean> {
+  try {
+    const payload = {
+      hotel_id: hotelId,
+      started_at: new Date(session.created).toISOString(),
+      messages: session.msgs.map(m => ({ role: m.role === 'user' ? 'guest' : 'assistant', content: m.text, t: m.t })),
+    };
+    const res = await fetch(`${BACKEND_BASE}/api/chat-sessions/${encodeURIComponent(session.id)}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    });
     return res.ok;
   } catch (err) {
     console.warn(`[chatSync] Could not sync session ${session.id}:`, err);
