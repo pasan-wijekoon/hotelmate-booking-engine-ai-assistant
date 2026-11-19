@@ -1,7 +1,7 @@
 # Architecture Decision Record (ADR) Log
 ## HotelMate Agentic AI Platform
 
-**Date:** 18 November 2026
+**Date:** 19 November 2026
 
 **Contents**
 1. [Purpose and how to maintain this log](#1-purpose-and-how-to-maintain-this-log)
@@ -34,6 +34,7 @@ The log is a history. Decisions are not rewritten when they change. They are rep
 | Accepted | In force. The DFD follows it. |
 | Accepted, open point | In force, but one part still needs confirmation (the DFD open point is named). |
 | Superseded | Replaced by a later ADR. Kept for history. |
+| Accepted, amended | In force, but one part was replaced by a later ADR (named in the status). The rest of the record still stands. |
 | Rejected | Considered and turned down. Kept for history. |
 
 ---
@@ -48,7 +49,7 @@ The log is a history. Decisions are not rewritten when they change. They are rep
 | ADR-004 | ReAct in the Coordinator and in every agent | Accepted | 6.1 |
 | ADR-005 | Agents are chosen from a catalog of descriptions, not by routing rules | Accepted | 6.1, 9.3 |
 | ADR-006 | Shared state document as the agents' memory | Accepted, open point 21 | 6.1, 9.5 |
-| ADR-007 | Money and booking steps are written by the system and enforced in code | Accepted | 6.2, 9.4 |
+| ADR-007 | Money and booking steps are written by the system and enforced in code | Accepted, amended by ADR-029 | 6.2, 9.4 |
 | ADR-008 | One operating-system process per chat, for session isolation | Accepted, open point 22 | 6.1, 9.2 |
 | ADR-009 | Main agents in code, specialized agents in the database | Accepted, open point 23 | 6.1, 9.6 |
 | ADR-010 | Specialized agents are called by the Coordinator and are tightly limited | Accepted, open point 17 | 6.1, 9.3 |
@@ -56,8 +57,8 @@ The log is a history. Decisions are not rewritten when they change. They are rep
 | ADR-012 | One governed path for every tool call and state write | Accepted | 6.2, 10 |
 | ADR-013 | Rules and exact comparisons, no classification model | Accepted, open point 3 | 6.2, 9.3 |
 | ADR-014 | Rate plans and meal plans are picked in code, and PMS data wins | Accepted | 9.3, 9.10 |
-| ADR-015 | PayPlus hosted page, polling and a background job, no webhook | Accepted | 9.2, 9.4 |
-| ADR-016 | Payment recovery: retry, list the case, no refund by the platform | Accepted | 9.11 |
+| ADR-015 | PayPlus hosted page, polling and a background job, no webhook | Accepted, amended by ADR-029 | 9.2, 9.4 |
+| ADR-016 | Payment recovery: retry, list the case, no refund by the platform | Superseded by ADR-029 | 9.11 |
 | ADR-017 | Gemini reasoning model called directly by the agents | Superseded by ADR-027 | 2, 9.2 |
 | ADR-018 | Masking filter, and contact details never reach the model | Accepted, open point 20 | 2, 9.3 |
 | ADR-019 | MongoDB with three stores, shared collections and logical hotel isolation | Accepted | 8 |
@@ -65,10 +66,16 @@ The log is a history. Decisions are not rewritten when they change. They are rep
 | ADR-021 | Run record in Langfuse, Audit Store for admin and system actions only | Accepted, open point 6 | 9.7 |
 | ADR-022 | Hotel information in a per-hotel, per-language vector index | Accepted, open point 9 | 9.8 |
 | ADR-023 | Transcript email through the PMS, the only notification | Accepted, open point 7 | 2, 5.3 |
-| ADR-024 | Three roles, with SuperAdmin approval for risky changes | Accepted | 6.4, 9.12 |
+| ADR-024 | Three roles, with SuperAdmin approval for risky changes | Accepted, amended by ADR-030 | 6.4, 9.12 |
 | ADR-025 | Every run is bounded | Accepted, values proposed | 9.3, 9.9 |
 | ADR-026 | ChromaDB as the vector database | Accepted, open point 9 | 8, 9.8 |
 | ADR-027 | LLM through OpenRouter, model set by configuration | Accepted, open point 1 | 2, 9.1, 9.2 |
+| ADR-028 | SSE stream: status events during the run, the checked reply at the end | Accepted | 6.1, 9.2 |
+| ADR-029 | Tentative booking first, then payment, confirmed by the system | Accepted, open point 26 | 6.1, 9.4, 9.11 |
+| ADR-030 | Sign-in delegated to the HotelMate PMS | Accepted, open point 27 | 2, 6.4, 9.12 |
+| ADR-031 | Reply in the language of the guest's message | Accepted, open point 9 | 6.1 |
+| ADR-032 | Metadata filter and hybrid search for hotel information | Proposed, open point 28 | 6.5, 9.8 |
+| ADR-033 | Plan, then execute, inside the Coordinator's ReAct loop | Proposed, open point 28 | 6.1 |
 
 ---
 
@@ -88,7 +95,7 @@ The log is a history. Decisions are not rewritten when they change. They are rep
 
 ### ADR-003. Coordinator pattern: hub and spoke, one voice
 - **Status:** Accepted. **Replaces:** the Supervisor with worker agents (earlier design).
-- **Decision:** One Coordinator agent receives every guest message, calls default and specialized agents as agent tools, reads their outputs and writes the only reply. Agents never talk to the guest or to each other. There is no separate Welcome agent. Calls are made one at a time, with no parallel delegation.
+- **Decision:** One Coordinator agent receives every guest message, calls default and specialized agents as agent tools, reads their outputs and writes the only reply. Agents never talk to the guest or to each other. There is no separate Welcome agent. Calls are made one at a time, with no parallel delegation. A "handoff" between agents means the Coordinator calling the next agent with the facts already saved in the shared state. Agents never transfer the conversation to each other.
 - **Why:** One voice keeps the tone and the checks consistent, and one point of delegation is easy to govern and trace.
 - **Trade-off:** Every agent output returns to the Coordinator, so each delegation costs at least two model calls. This is a response-time risk (DFD open points 2 and 16). The Coordinator's instructions and the agent descriptions need the most test coverage.
 
@@ -111,7 +118,7 @@ The log is a history. Decisions are not rewritten when they change. They are rep
 - **Trade-off:** Saving at once means a run that fails later can leave the state ahead of the last reply the guest saw. This was accepted. The check that a value came from a tool uses an in-memory list, so after a restart the agent calls the tool again.
 
 ### ADR-007. Money and booking steps are written by the system and enforced in code
-- **Status:** Accepted.
+- **Status:** Accepted, amended by ADR-029 (the booking is now created first with tentative status, and payment is confirmed before the booking is confirmed. The rest of this record stands).
 - **Decision:** The quote, the guest's confirmation, the payment status, the idempotency key and the booking ID are kept in `booking_flow`. Only system tools and the background payment job write it. Governance (3.2) allows a booking only if the guest confirmed the exact summary, the quote is valid and was re-checked, and payment is confirmed where needed. The platform allows one booking per chat session.
 - **Why:** The model's memory or say-so cannot be trusted for money. The model must never be able to mark a booking as paid or booked.
 - **Trade-off:** MongoDB cannot protect one part of a document from another, so the protection is made by governance and the tools (DFD open point 5). A guest who wants a second booking starts a new chat.
@@ -165,13 +172,13 @@ The log is a history. Decisions are not rewritten when they change. They are rep
 - **Trade-off:** The platform must follow the IBE logic as it changes.
 
 ### ADR-015. PayPlus hosted page, polling and a background job, no webhook
-- **Status:** Accepted.
+- **Status:** Accepted, amended by ADR-029 (the job now confirms a tentative booking instead of creating the booking. The hosted page, polling and no webhook stand).
 - **Decision:** Payment uses the PayPlus hosted page shown in an iframe, so no card data enters the platform. The platform polls for the status. Polling and booking completion run as a background job that does not depend on the chat being open or the process running. The job writes the result to `booking_flow` and stops when the payment is final plus a grace period (5 minutes proposed).
 - **Why:** A guest may close the chat during payment. A job outside the process still completes or closes the booking. No webhook is used.
 - **Trade-off:** Polling is slower and costs more calls than a webhook. The quote expiry is paused while payment is in progress.
 
 ### ADR-016. Payment recovery: retry, list the case, no refund by the platform
-- **Status:** Accepted.
+- **Status:** Superseded by ADR-029.
 - **Decision:** If payment is confirmed but the PMS booking fails, the job retries with the same idempotency key for up to 10 minutes (proposed). Then `recovery_status` = `paid_no_booking`, the guest sees the payment reference and contact details, and the case is listed for the Owner and SuperAdmin. The hotel makes the booking by hand or refunds in the provider's own portal. No alert is sent and the platform does not start refunds.
 - **Why:** Refunds and manual bookings are business decisions. The platform sends no owner alerts or SMS (LIM-18, LIM-21).
 - **Trade-off:** The hotel must look at the list. Confirmed by the business (DFD open point 12).
@@ -219,7 +226,7 @@ The log is a history. Decisions are not rewritten when they change. They are rep
 - **Trade-off:** The exact PMS endpoint is still to be confirmed. The consent flag has no place in the Database Design yet (open point 25).
 
 ### ADR-024. Three roles, with SuperAdmin approval for risky changes
-- **Status:** Accepted.
+- **Status:** Accepted, amended by ADR-030 (sign-in, the extra check and user management are done by the HotelMate PMS. The three roles and the approval rules stand).
 - **Decision:** The control panel has three roles: SuperAdmin, Owner and Admin. A new specialized agent, a new or changed tool, a new model and a go-live need SuperAdmin approval. A change of only a description or instructions needs the test set and the Owner's confirmation. Every role signs in with MFA. Hotel scope applies to every role except the SuperAdmin.
 - **Why:** The riskiest changes get the most review, and everyday edits stay with the Owner.
 - **Trade-off:** SuperAdmin approval can slow a hotel's launch.
@@ -241,6 +248,42 @@ The log is a history. Decisions are not rewritten when they change. They are rep
 - **Decision:** The agents call a reasoning-capable model through the OpenRouter API, with reasoning switched on. The model is chosen by a configured model ID and can be changed without a code change. The raw reasoning is never shown to the guest, stored or logged. Only the short written reason of each decision is recorded. If the LLM is unavailable the guest sees the contact message.
 - **Why:** The model's reasoning is used inside each step, and a delegation is a tool call, so the model must reason and call tools reliably. One API lets the model change by configuration, and no separate reasoning service is needed.
 - **Trade-off:** Reasoning adds time and tokens, and reasoning tokens are billed as output. Capacity and cost are not yet sized (DFD open point 11). The model ID is not chosen yet (DFD open point 1) and must pass the test set. Chat text leaves the platform through OpenRouter to the model provider, so the OpenRouter account must route only to providers that do not train on prompts (ADR-018).
+
+### ADR-028. SSE stream: status events during the run, the checked reply at the end
+- **Status:** Accepted. Confirmed by the project owner on 19 November 2026.
+- **Decision:** The chat API answers a guest message with a Server-Sent Events (SSE) stream. While the run works, the stream carries status events (typing, working, and a fixed step label such as "checking availability"). The Coordinator's final answer is sent only after the reply check (3.5), as one event or in small chunks cut from the checked text. Model tokens are never streamed straight to the guest. Status events carry fixed text only, never model text, tool results or agent outputs.
+- **Why:** The guest sees progress inside the response target (NFR-15), and the reply check (ADR-013) still reads the whole reply before the guest does. SSE is one-way, works over plain HTTPS and fits FastAPI.
+- **Trade-off:** The first words of the reply arrive later than with token streaming. Streaming the checked text in chunks gives a typing effect but no speed gain. Proxy buffering and a dropped stream must be tested: the checked reply is already in `messages[]`, so the widget can fetch it again after a reconnect. Token streaming would need a new ADR that deals with the reply-check risk.
+
+### ADR-029. Tentative booking first, then payment, confirmed by the system
+- **Status:** Accepted, open point 26. Confirmed by the project owner on 19 November 2026. **Replaces:** ADR-016. **Amends:** the booking order in ADR-007 and ADR-015.
+- **Decision:** After the guest confirms the exact summary and the quote is re-checked, the Booking agent's create booking tool creates the PMS booking with **tentative** status. The guest details include local or foreign and, for a foreign guest, the country. Payment follows: the Payment agent shows the PayPlus hosted page for the amount due. PayPlus handles the payment methods, so the platform has no method choice. The background job polls PayPlus and, once paid, confirms the tentative booking in the PMS with the same idempotency key. If payment is confirmed but the confirmation fails, the job retries for up to 10 minutes (proposed), then `recovery_status` = `paid_not_confirmed` and the case is listed. A tentative booking left unpaid after the payment has expired is listed as `unpaid_tentative`. If the hotel has no payment method available, the guest sees an error message with the hotel's contact details. The platform does not cancel bookings or start refunds (LIM-21). `booking_flow.step` runs `summary_shown`, `confirmed`, `rechecked`, `tentative_booked`, `paid`, `booked`.
+- **Why:** The room is held in the PMS before the guest pays, so a guest does not pay for a room that has gone in the meantime, and the "paid, no booking" case becomes rare. The idempotency key and the one-booking-per-chat rule of ADR-007 still stop a second booking.
+- **Trade-off:** Unpaid tentative bookings can hold rooms until the hotel releases them. The PMS must support a tentative status and a confirm-after-payment call, and the hotel needs a release rule (open point 26). Governance allows the payment link only when a tentative booking exists. Deposit and pay-at-hotel modes (FR-265) need a decision, because the notes describe full payment only.
+
+### ADR-030. Sign-in delegated to the HotelMate PMS
+- **Status:** Accepted, open point 27. **Amends:** ADR-024 (sign-in, the extra check, user management) and removes the `users` collection that ADR-019 and the DFD listed.
+- **Decision:** The platform stores no users or passwords. Control panel sign-in is done by the PMS login endpoint. The PMS issues the access token, and the platform reads `hotel_id` and the role from it on every request. Users, roles and the extra check (MFA) are managed in the PMS. The three roles and the SuperAdmin approval rules stay.
+- **Why:** The PMS already manages the hotel's users. One identity source means no password handling in the platform, and it matches the Database Design.
+- **Trade-off:** MFA, session lifetime and how fast a removed user loses access depend on the PMS token (open point 27). The Owner adds and removes Admin users in the PMS, so the control panel has no user screen. The PMS role values must map to SuperAdmin, Owner and Admin. FR-195, FR-277 to FR-279 and NFR-50 change in the SRS.
+
+### ADR-031. Reply in the language of the guest's message
+- **Status:** Accepted, open point 9. From the project owner's notes.
+- **Decision:** The Coordinator always answers in the language of the guest's latest message, whatever the hotel's default language. The language is saved in `shared.language`. The Search hotel information tool looks in that language's index partition and falls back to the hotel's default language (FR-132). Fixed texts (contact message, safe fallback reply, status labels) exist for each supported language. The initial languages are English, Sinhala and Tamil.
+- **Why:** Guests expect an answer in their own language, and the hotel information index is already per language (ADR-022).
+- **Trade-off:** The chosen model must answer well in Sinhala and Tamil and pass the test set in each language (open point 1). The embedding model must support all three (open point 9). A guest who switches language changes the reply language at once. The rule-based injection filter and reply check must cover all three scripts. Fixed texts must be kept in step in every language.
+
+### ADR-032. Metadata filter and hybrid search for hotel information
+- **Status:** Proposed, open point 28. **Extends:** ADR-022 and ADR-026.
+- **Decision:** The Search hotel information tool filters by metadata first (`hotel_id` and `language`, set by the system), then combines a meaning (vector) match with a keyword match and merges the two by rank.
+- **Why:** A vector search alone can miss exact words a guest types, such as a room name, a time or "pets". The metadata filter keeps hotels apart.
+- **Trade-off:** Needs a keyword match in ChromaDB or beside it. Support depends on the ChromaDB version (open point 28). A second index means more to rebuild when hotel information changes. Sinhala and Tamil keyword matching needs a test.
+
+### ADR-033. Plan, then execute, inside the Coordinator's ReAct loop
+- **Status:** Proposed, open point 28. **Extends:** ADR-004.
+- **Decision:** For a request that needs several agents, such as a booking, the Coordinator first writes a short plan (the agents it expects to call, in order) in the same model call as its first decision. It carries the plan out with ReAct steps and changes it when an output or the guest's answer changes the facts. The plan is recorded in the run trace with the written reason. It is not stored in the shared state and gives no permission: governance (3.1 to 3.4) and the booking order (ADR-029) apply to every call as before.
+- **Why:** Long requests stay in order, and a reviewer can see what the Coordinator meant to do.
+- **Trade-off:** More tokens per first decision, and a plan can go stale. The plan must not turn into a routing table (ADR-005): it is written by the model from the catalog. The pilot compares it with plain ReAct on the multi-step test questions.
 
 ---
 
