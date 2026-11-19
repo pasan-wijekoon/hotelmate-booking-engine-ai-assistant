@@ -63,5 +63,5 @@
 <line x1="330" y1="674" x2="520" y2="674" stroke="#555" stroke-width="1.5" marker-start="url(#a)" marker-end="url(#a)"/>
 <text x="425.0" y="668" text-anchor="middle" font-size="11" fill="#555">tool request</text>
 <text x="400" y="716" text-anchor="middle" font-size="12" fill="#555" font-style="italic">Transcript requests and chat end continue in 7.0 Send transcript email.</text>
-<text x="400" y="734" text-anchor="middle" font-size="12" fill="#555" font-style="italic">Replies return along the same path in reverse, after the reply check in 3.0.</text>
+<text x="400" y="734" text-anchor="middle" font-size="12" fill="#555" font-style="italic">Replies return as an SSE stream along the same path, after the reply check in 3.0.</text>
 </svg>

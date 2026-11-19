@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640" width="1000" height="640" font-family="Helvetica, Arial, sans-serif"><defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="#555" stroke-width="1.5"/></marker></defs>
+<rect width="1000" height="640" fill="#ffffff"/>
+<text x="500" y="32" text-anchor="middle" font-size="16" fill="#222" font-weight="bold">Level 3: default agents, inputs, outputs and handoffs</text>
+<rect x="330" y="52" width="340" height="54" rx="8" fill="#eeedfb" stroke="#6b69c9"/>
+<text x="500" y="74" text-anchor="middle" font-size="13" fill="#222" font-weight="bold">Coordinator agent (ReAct, only voice to the guest)</text>
+<text x="500" y="92" text-anchor="middle" font-size="11" fill="#555">Calls one agent at a time, then writes the reply</text>
+<line x1="500" y1="106" x2="86" y2="200" stroke="#555" stroke-width="1.5" marker-start="url(#a)" marker-end="url(#a)"/>
+<line x1="500" y1="106" x2="224" y2="200" stroke="#555" stroke-width="1.5" marker-start="url(#a)" marker-end="url(#a)"/>
+<line x1="500" y1="106" x2="362" y2="200" stroke="#555" stroke-width="1.5" marker-start="url(#a)" marker-end="url(#a)"/>
+<line x1="500" y1="106" x2="500" y2="200" stroke="#555" stroke-width="1.5" marker-start="url(#a)" marker-end="url(#a)"/>
+<line x1="500" y1="106" x2="638" y2="200" stroke="#555" stroke-width="1.5" marker-start="url(#a)" marker-end="url(#a)"/>
+<line x1="500" y1="106" x2="776" y2="200" stroke="#555" stroke-width="1.5" marker-start="url(#a)" marker-end="url(#a)"/>
+<line x1="500" y1="106" x2="914" y2="200" stroke="#555" stroke-width="1.5" marker-start="url(#a)" marker-end="url(#a)"/>
+<rect x="21" y="200" width="130" height="150" rx="8" fill="#eeedfb" stroke="#6b69c9"/>
+<text x="86" y="220" text-anchor="middle" font-size="11.5" fill="#222" font-weight="bold">Hotel information</text>
+<text x="29" y="240" text-anchor="start" font-size="10" fill="#555">In: question, hotel,</text>
+<text x="29" y="254" text-anchor="start" font-size="10" fill="#555">language</text>
+<text x="29" y="268" text-anchor="start" font-size="10" fill="#555">Out: answer from</text>
+<text x="29" y="282" text-anchor="start" font-size="10" fill="#555">approved info</text>
+<text x="29" y="296" text-anchor="start" font-size="10" fill="#555">Tool: hybrid search</text>
+<text x="29" y="310" text-anchor="start" font-size="10" fill="#555">(proposed, ADR-032)</text>
+<text x="29" y="324" text-anchor="start" font-size="10" fill="#555">Writes: nothing</text>
+<rect x="159" y="200" width="130" height="150" rx="8" fill="#eeedfb" stroke="#6b69c9"/>
+<text x="224" y="220" text-anchor="middle" font-size="11.5" fill="#222" font-weight="bold">Availability check</text>
+<text x="167" y="240" text-anchor="start" font-size="10" fill="#555">In: dates, adults,</text>
+<text x="167" y="254" text-anchor="start" font-size="10" fill="#555">children, room type</text>
+<text x="167" y="268" text-anchor="start" font-size="10" fill="#555">Out: available or not,</text>
+<text x="167" y="282" text-anchor="start" font-size="10" fill="#555">free room types</text>
+<text x="167" y="296" text-anchor="start" font-size="10" fill="#555">Writes: room_type</text>
+<text x="167" y="310" text-anchor="start" font-size="10" fill="#555">and the stay</text>
+<rect x="297" y="200" width="130" height="150" rx="8" fill="#eeedfb" stroke="#6b69c9"/>
+<text x="362" y="220" text-anchor="middle" font-size="11.5" fill="#222" font-weight="bold">Rate plan selection</text>
+<text x="305" y="240" text-anchor="start" font-size="10" fill="#555">In: stay, room,</text>
+<text x="305" y="254" text-anchor="start" font-size="10" fill="#555">residency</text>
+<text x="305" y="268" text-anchor="start" font-size="10" fill="#555">Out: valid rate plans</text>
+<text x="305" y="282" text-anchor="start" font-size="10" fill="#555">with totals</text>
+<text x="305" y="296" text-anchor="start" font-size="10" fill="#555">Writes: rate_plan_id,</text>
+<text x="305" y="310" text-anchor="start" font-size="10" fill="#555">residency, country</text>
+<rect x="435" y="200" width="130" height="150" rx="8" fill="#eeedfb" stroke="#6b69c9"/>
+<text x="500" y="220" text-anchor="middle" font-size="11.5" fill="#222" font-weight="bold">Meal plan selection</text>
+<text x="443" y="240" text-anchor="start" font-size="10" fill="#555">In: stay, room,</text>
+<text x="443" y="254" text-anchor="start" font-size="10" fill="#555">rate plan</text>
+<text x="443" y="268" text-anchor="start" font-size="10" fill="#555">Out: valid meal plans</text>
+<text x="443" y="282" text-anchor="start" font-size="10" fill="#555">with totals</text>
+<text x="443" y="296" text-anchor="start" font-size="10" fill="#555">Writes: meal_plan</text>
+<rect x="573" y="200" width="130" height="150" rx="8" fill="#eeedfb" stroke="#6b69c9"/>
+<text x="638" y="220" text-anchor="middle" font-size="11.5" fill="#222" font-weight="bold">Upselling</text>
+<text x="581" y="240" text-anchor="start" font-size="10" fill="#555">In: hotel and stay</text>
+<text x="581" y="254" text-anchor="start" font-size="10" fill="#555">(from the state)</text>
+<text x="581" y="268" text-anchor="start" font-size="10" fill="#555">Out: packages that</text>
+<text x="581" y="282" text-anchor="start" font-size="10" fill="#555">fit the stay</text>
+<text x="581" y="296" text-anchor="start" font-size="10" fill="#555">Writes: nothing</text>
+<rect x="711" y="200" width="130" height="150" rx="8" fill="#eeedfb" stroke="#6b69c9"/>
+<text x="776" y="220" text-anchor="middle" font-size="11.5" fill="#222" font-weight="bold">Booking</text>
+<text x="719" y="240" text-anchor="start" font-size="10" fill="#555">In: name, email,</text>
+<text x="719" y="254" text-anchor="start" font-size="10" fill="#555">phone, local/foreign,</text>
+<text x="719" y="268" text-anchor="start" font-size="10" fill="#555">country if foreign</text>
+<text x="719" y="282" text-anchor="start" font-size="10" fill="#555">Out: tentative booking</text>
+<text x="719" y="296" text-anchor="start" font-size="10" fill="#555">Writes: room_type,</text>
+<text x="719" y="310" text-anchor="start" font-size="10" fill="#555">residency, country</text>
+<rect x="849" y="200" width="130" height="150" rx="8" fill="#eeedfb" stroke="#6b69c9"/>
+<text x="914" y="220" text-anchor="middle" font-size="11.5" fill="#222" font-weight="bold">Payment</text>
+<text x="857" y="240" text-anchor="start" font-size="10" fill="#555">In: tentative booking</text>
+<text x="857" y="254" text-anchor="start" font-size="10" fill="#555">Out: PayPlus page,</text>
+<text x="857" y="268" text-anchor="start" font-size="10" fill="#555">payment status</text>
+<text x="857" y="282" text-anchor="start" font-size="10" fill="#555">or no-method message</text>
+<text x="857" y="296" text-anchor="start" font-size="10" fill="#555">Writes: nothing</text>
+<rect x="395" y="122" width="210" height="18" fill="#fff"/>
+<text x="500" y="135" text-anchor="middle" font-size="11" fill="#555">delegate task / agent output</text>
+<line x1="86" y1="350" x2="86" y2="410" stroke="#555" stroke-width="1.5" marker-start="url(#a)" marker-end="url(#a)"/>
+<line x1="224" y1="350" x2="224" y2="410" stroke="#555" stroke-width="1.5" marker-start="url(#a)" marker-end="url(#a)"/>
+<line x1="362" y1="350" x2="362" y2="410" stroke="#555" stroke-width="1.5" marker-start="url(#a)" marker-end="url(#a)"/>
+<line x1="500" y1="350" x2="500" y2="410" stroke="#555" stroke-width="1.5" marker-start="url(#a)" marker-end="url(#a)"/>
+<line x1="638" y1="350" x2="638" y2="410" stroke="#555" stroke-width="1.5" marker-start="url(#a)" marker-end="url(#a)"/>
+<line x1="776" y1="350" x2="776" y2="410" stroke="#555" stroke-width="1.5" marker-start="url(#a)" marker-end="url(#a)"/>
+<line x1="914" y1="350" x2="914" y2="410" stroke="#555" stroke-width="1.5" marker-start="url(#a)" marker-end="url(#a)"/>
+<rect x="21" y="410" width="958" height="70" rx="8" fill="#fdf3dc" stroke="#c2922e"/>
+<text x="500" y="430" text-anchor="middle" font-size="13" fill="#222" font-weight="bold">Shared state (agent_states in the Chat Session Store)</text>
+<text x="500" y="450" text-anchor="middle" font-size="10.5" fill="#555">shared: stay, language, room_type, rate_plan_id, meal_plan, residency, country, guest_name, guest_email</text>
+<text x="500" y="467" text-anchor="middle" font-size="10.5" fill="#555">booking_flow: step, quote, confirmation, payment, idempotency key, pms_booking_id, recovery_status (system tools and payment job only)</text>
+<rect x="236" y="372" width="114" height="18" fill="#fff"/>
+<text x="293" y="385" text-anchor="middle" font-size="10.5" fill="#555">read all, write own</text>
+<text x="500" y="520" text-anchor="middle" font-size="11" fill="#555" font-style="italic">Handoff means facts passed through the shared state. The Coordinator calls the next agent, which reads them. Agents never pass the guest to each other.</text>
+<text x="500" y="540" text-anchor="middle" font-size="11" fill="#555" font-style="italic">Example: Availability check writes room_type. Rate plan selection reads it and writes rate_plan_id. Meal plan selection reads both and writes meal_plan.</text>
+<text x="500" y="560" text-anchor="middle" font-size="11" fill="#555" font-style="italic">Upselling returns packages. Booking reads everything and creates the tentative booking. Payment sends the PayPlus page. The background job confirms the booking.</text>
+<text x="500" y="580" text-anchor="middle" font-size="11" fill="#555" font-style="italic">Rate plan and Meal plan depend on each other: a change in one means the Coordinator calls the other again. The order is not fixed, except the money steps.</text>
+</svg>

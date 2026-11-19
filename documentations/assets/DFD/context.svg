@@ -16,7 +16,7 @@
 <line x1="245" y1="108" x2="245" y2="215" stroke="#555" stroke-width="1.5" marker-end="url(#a)"/>
 <line x1="305" y1="215" x2="305" y2="108" stroke="#555" stroke-width="1.5" marker-end="url(#a)"/>
 <text x="237" y="165" text-anchor="end" font-size="12" fill="#555">guest message</text>
-<text x="313" y="165" text-anchor="start" font-size="12" fill="#555">reply</text>
+<text x="313" y="165" text-anchor="start" font-size="12" fill="#555">reply (SSE)</text>
 <line x1="565" y1="108" x2="565" y2="215" stroke="#555" stroke-width="1.5" marker-end="url(#a)"/>
 <line x1="625" y1="215" x2="625" y2="108" stroke="#555" stroke-width="1.5" marker-end="url(#a)"/>
 <text x="557" y="165" text-anchor="end" font-size="12" fill="#555">settings, hotel info</text>

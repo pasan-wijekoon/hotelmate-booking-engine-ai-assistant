@@ -17,8 +17,8 @@
 <text x="232" y="294.0" text-anchor="start" font-size="12" fill="#555">permitted call</text>
 <rect x="60" y="310" width="320" height="70" rx="8" fill="#eeedfb" stroke="#6b69c9"/>
 <text x="220.0" y="331.0" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">3.2  Validate inputs and preconditions</text>
-<text x="220.0" y="349.0" text-anchor="middle" font-size="12" fill="#555">Types, confirmation, fresh quote,</text>
-<text x="220.0" y="367.0" text-anchor="middle" font-size="12" fill="#555">payment, idempotency key, state values</text>
+<text x="220.0" y="349.0" text-anchor="middle" font-size="12" fill="#555">Types, confirmation, fresh quote, idempotency</text>
+<text x="220.0" y="367.0" text-anchor="middle" font-size="12" fill="#555">key, booking before payment, state values</text>
 <line x1="220" y1="380" x2="220" y2="416" stroke="#555" stroke-width="1.5" marker-end="url(#a)"/>
 <text x="232" y="402.0" text-anchor="start" font-size="12" fill="#555">approved tool call</text>
 <text x="220" y="436" text-anchor="middle" font-size="12" fill="#555" font-style="italic">to 4.0 Run tools and fetch data</text>

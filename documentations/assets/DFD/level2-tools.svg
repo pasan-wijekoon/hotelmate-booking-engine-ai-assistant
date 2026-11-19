@@ -11,7 +11,7 @@
 <text x="205.0" y="200.0" text-anchor="middle" font-size="12" fill="#555">Get rate plans and meal plans</text>
 <text x="205.0" y="218.0" text-anchor="middle" font-size="12" fill="#555">Find alternatives, room combinations</text>
 <text x="205.0" y="236.0" text-anchor="middle" font-size="12" fill="#555">Get packages</text>
-<text x="205.0" y="254.0" text-anchor="middle" font-size="12" fill="#555">Summary, payment link, create booking</text>
+<text x="205.0" y="254.0" text-anchor="middle" font-size="12" fill="#555">Summary, tentative booking, payment link</text>
 <text x="205.0" y="272.0" text-anchor="middle" font-size="12" fill="#555">Read state, update state</text>
 <rect x="560" y="112" width="240" height="36" rx="8" fill="#fdf3dc" stroke="#c2922e"/>
 <text x="680.0" y="127.0" text-anchor="middle" font-size="13" font-weight="bold" fill="#222">Hotel Policy Index</text>
