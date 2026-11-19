@@ -2,6 +2,8 @@
 
 This document describes the NoSQL database design for the HotelMate Agentic AI Platform. 
 
+**Updated:** 19 November 2026. Changes follow ADR-028 to ADR-033 in the ADR log: new `shared.language`, `shared.residency` and `shared.country`; new `booking_flow` steps and recovery values for the tentative booking (ADR-029); ChromaDB confirmed as the vector database (ADR-026); metadata and hybrid search notes (ADR-032).
+
 ---
 
 ## 1. Overview
@@ -83,12 +85,12 @@ One document per specialized agent. A specialized agent is built by an Owner for
 | `hotel_id` | Int32 | Required. Every agent in this collection belongs to one hotel |
 | `agent_type` | String | Always `specialized`. Kept so the code can filter on it (`agent_type` = `specialized`) and so a new type can be added later |
 | `name` | String | Unique within the hotel |
-| `description` | String | Maximum 500 characters. The coordinator reads it to choose which agent to call |
+| `description` | String | Maximum 500 characters. Says what kind of problem the agent solves. The coordinator reads it to choose which agent to call |
 | `instructions` | String | The agent's system prompt |
 | `status` | String | Suggested values: `draft` \| `live` \| `off` |
 | `tools` | Array of Object (embedded) | The tools this agent may call |
 | `tools[].tool_name` | String | The Python function name. Unique within the agent (checked by the model validator) |
-| `tools[].tool_description` | String | Required. The agent reads it to decide whether to use the tool |
+| `tools[].tool_description` | String | Required. Says which inputs the tool takes and which output it returns. The agent reads it to decide whether to use the tool |
 | `tools[].function_location` | String | Module path of the function, for example `tools.pms.check_availability` |
 | `tools[].approval_status` | String | `draft` \| `tested` \| `approved`. Only approved tools run |
 
@@ -152,18 +154,21 @@ One document per chat session. It is the **shared state** of the chat. The coord
 | `shared.room_type` | String \| null | |
 | `shared.meal_plan` | String \| null | |
 | `shared.rate_plan_id` | String \| null | The rate plan chosen from the PMS |
+| `shared.language` | String \| null | Language of the guest's latest message, for example `en`, `si`, `ta`. Written by the coordinator. The reply and the hotel information search use it (ADR-031) |
+| `shared.residency` | String \| null | `local` \| `foreign`. Written by the rate plan selection agent or the booking agent |
+| `shared.country` | String \| null | Country of a foreign guest. Null for a local guest |
 | `shared.guest_name` | String \| null | |
 | `shared.guest_email` | String \| null | |
 | `booking_flow` | Object (embedded) | The money and booking steps. Written only by system tools and by the background payment job, never by an agent's own decision |
-| `booking_flow.step` | String | Suggested values: `summary_shown` \| `confirmed` \| `rechecked` \| `paid` \| `booked` |
+| `booking_flow.step` | String | Suggested values: `summary_shown` \| `confirmed` \| `rechecked` \| `tentative_booked` \| `paid` \| `booked`. The booking is created with tentative status first and confirmed in the PMS after payment (ADR-029) |
 | `booking_flow.quote_amount` | Decimal128 | |
 | `booking_flow.quote_expires_at` | Date | |
 | `booking_flow.confirmed_at` | Date | |
 | `booking_flow.payment_status` | String | Suggested values: `none` \| `pending` \| `paid` \| `failed` |
 | `booking_flow.payment_ref` | String | PayPlus reference |
 | `booking_flow.idempotency_key` | String | Unique. Stops a repeated request from creating a second booking |
-| `booking_flow.pms_booking_id` | String | Set only when the PMS confirms the booking |
-| `booking_flow.recovery_status` | String | Suggested values: `none` \| `paid_no_booking` \| `resolved` |
+| `booking_flow.pms_booking_id` | String | Set when the PMS confirms the tentative booking (`step` = `tentative_booked`). The booking is final only at `step` = `booked` |
+| `booking_flow.recovery_status` | String | Suggested values: `none` \| `paid_not_confirmed` \| `unpaid_tentative` \| `resolved`. `paid_not_confirmed`: payment received but the tentative booking could not be confirmed. `unpaid_tentative`: a tentative booking left unpaid after the payment expired. Existing `paid_no_booking` values are renamed `paid_not_confirmed` |
 | `version` | Int32 | Starts at 1. Raised by 1 on every write |
 | `updated_by` | String | Name of the agent or job that wrote last |
 | `updated_at` | Date | |
@@ -182,7 +187,7 @@ One document per chat session. It is the **shared state** of the chat. The coord
 **Why this is its own collection and not embedded in `chat_sessions`**
 - `chat_sessions` is written by the coordinator (messages). This collection is written by many agents and tools in the same run, and by the background payment job after the chat has closed. Separate documents avoid write conflicts on one growing document.
 - `idempotency_key` must be unique across all sessions.
-- Cases where payment was received but no booking was created are listed for the hotel across all sessions.
+- Cases where payment was received but the tentative booking was not confirmed, and tentative bookings left unpaid, are listed for the hotel across all sessions.
 
 ### 3.5 `audit_logs` (Audit Store)
 
@@ -217,7 +222,7 @@ One document per chunk of approved hotel information. The index answers guest qu
 | `source_name` | String | Copy of `hotel_information.name`, for display and clean-up |
 | `chunk_no` | Int32 | Position of the chunk inside its source |
 | `text` | String | The passage the agent receives |
-| `embedding` | Array of Float | The vector. Its length is set by the embedding model |
+| `embedding` | Array of Float | The vector. Its length is set by the embedding model, which must support English, Sinhala and Tamil (ADR-031) |
 | `indexed_at` | Date | When the chunk was indexed |
 
 **Indexes**
@@ -228,9 +233,9 @@ One document per chunk of approved hotel information. The index answers guest qu
 - Every similarity search is filtered to the requesting hotel and language before results come back. The hotel ID comes from the system, never from guest text.
 - Only approved, non-internal items are indexed. An item that is not approved or is marked internal never gets a chunk, so no `approved` flag is stored.
 - Only the Search hotel information tool reads the index (the policy search of process 4.0). Agents never touch it directly.
-- Only the approval step of the control panel (process 6.4) writes to it, through the indexing job described in 3.8. When a new version of a source goes live, index its chunks, then delete the chunks of the previous version by `{ hotel_id, source_id }`.
+- Only the approval step of the control panel (process 6.4) writes to it, through the indexing job described in 3.7. When a new version of a source goes live, index its chunks, then delete the chunks of the previous version by `{ hotel_id, source_id }`.
 - The index can be rebuilt at any time from `hotel_information`. The chunks are never the only copy of the hotel's information.
-- Which vector database to use (for example MongoDB Atlas Vector Search or a separate store such as ChromaDB) is not fixed by the SRS or DFD. The fields above work for any of them. In ChromaDB, `text` is the document, `embedding` is the vector, and `hotel_id`, `language`, `source_id`, `source_name`, `chunk_no` and `indexed_at` are the metadata. Every query must pass a `where` filter on `hotel_id` and `language`.
+- The vector database is ChromaDB (ADR-026). The fields above would also work for another store. In ChromaDB, `text` is the document, `embedding` is the vector, and `hotel_id`, `language`, `source_id`, `source_name`, `chunk_no` and `indexed_at` are the metadata. Every query must pass a `where` filter on `hotel_id` and `language` (the metadata search). Adding a keyword match to the vector match (hybrid search) is proposed in ADR-032 and depends on the ChromaDB version in use. If the language has no chunks, the search falls back to the hotel's default language (ADR-031, FR-132).
 
 ### 3.7 `hotel_information` (Config Store)
 
