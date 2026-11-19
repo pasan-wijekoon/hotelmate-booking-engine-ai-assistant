@@ -1,0 +1,79 @@
+from unittest.mock import AsyncMock, MagicMock
+import asyncio
+import pytest
+
+from backend.coordinator.session_manager import SessionManager, SessionCapacityError
+
+
+@pytest.mark.asyncio
+async def test_session_manager_process_spawning_and_isolation(monkeypatch):
+    sm = SessionManager()
+
+    # Mock subprocess creation
+    mock_stdin = AsyncMock()
+    mock_stdin.drain = AsyncMock()
+    mock_stdin.write = MagicMock()
+
+    async def fake_reader(lines):
+        for line in lines:
+            yield line.encode("utf-8") + b"\n"
+
+    mock_stdout = MagicMock()
+    mock_stdout.readline = AsyncMock(side_effect=[
+        b'{"type": "ready", "session_id": "sess_1"}\n',
+        b'{"type": "status", "label": "checking"}\n',
+        b'{"type": "final", "text": "Rooms are available"}\n',
+        b'{"type": "done"}\n',
+        b'',
+    ])
+
+    mock_proc = MagicMock()
+    mock_proc.pid = 9999
+    mock_proc.returncode = None
+    mock_proc.stdin = mock_stdin
+    mock_proc.stdout = mock_stdout
+    mock_proc.wait = AsyncMock(return_value=0)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=mock_proc))
+    monkeypatch.setattr("backend.db.database.db_manager.db", None)
+
+    active = await sm.get_or_start(hotel_id=1, session_id="sess_1")
+    assert active.proc.pid == 9999
+    assert active.session_id == "sess_1"
+    assert sm.processes["sess_1"] is active
+
+    # Send a run command
+    await active.send_command({"type": "run", "messages": [{"role": "user", "content": "hi"}]})
+    assert mock_stdin.write.called
+
+    # Collect events
+    events = []
+    async for ev in active.read_events():
+        events.append(ev)
+
+    assert len(events) == 3
+    assert events[0]["type"] == "status"
+    assert events[1]["type"] == "final"
+    assert events[2]["type"] == "done"
+
+    # Terminate session
+    await sm.stop_session("sess_1")
+    assert "sess_1" not in sm.processes
+
+
+@pytest.mark.asyncio
+async def test_session_capacity_limit(monkeypatch):
+    sm = SessionManager()
+    monkeypatch.setattr("backend.coordinator.session_manager.MAX_CHAT_PROCESSES", 1)
+
+    mock_proc = MagicMock()
+    mock_proc.returncode = None
+    mock_proc.stdout.readline = AsyncMock(return_value=b'{"type": "ready"}\n')
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=mock_proc))
+    monkeypatch.setattr("backend.db.database.db_manager.db", None)
+
+    await sm.get_or_start(hotel_id=1, session_id="s1")
+
+    with pytest.raises(SessionCapacityError):
+        await sm.get_or_start(hotel_id=1, session_id="s2")
