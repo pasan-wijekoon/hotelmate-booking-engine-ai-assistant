@@ -11,8 +11,10 @@ from backend.api.transcript_routes import router as transcript_router
 from backend.api.control_panel_auth_routes import router as control_panel_auth_router
 from backend.api.hotel_information_routes import router as hotel_information_router
 from backend.api.chat_session_routes import router as chat_session_router
+from backend.api.chat_stream_routes import router as chat_stream_router
 from backend.api.widget_config_routes import router as widget_config_router
 from backend.api.agent_routes import router as agent_routes
+from backend.coordinator.session_manager import default_session_manager
 
 logging.basicConfig(
     level=logging.INFO,
@@ -27,8 +29,10 @@ async def lifespan(app: FastAPI):
     await connect_to_mongo()
     if db_manager.db is not None:
         await create_indexes(db_manager.db)
+    await default_session_manager.start_reaper()
     yield
-    # Shutdown: Close database connection
+    # Shutdown: Close database connection and cleanup chat processes
+    await default_session_manager.stop_reaper()
     await close_mongo_connection()
 
 
@@ -53,6 +57,7 @@ app.include_router(transcript_router)
 app.include_router(control_panel_auth_router)
 app.include_router(hotel_information_router)
 app.include_router(chat_session_router)
+app.include_router(chat_stream_router)
 app.include_router(widget_config_router)
 app.include_router(agent_routes)
 
