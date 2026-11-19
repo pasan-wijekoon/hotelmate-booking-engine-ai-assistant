@@ -52,6 +52,10 @@ class ChatSession(MongoBaseModel):
         default=None,
         description="OS process ID of this chat's coordinator. Valid only on the host that started it",
     )
+    coordinator_host: Optional[str] = Field(
+        default=None,
+        description="Hostname of the machine where the coordinator process is executing",
+    )
     coordinator_status: CoordinatorStatus = Field(
         default=CoordinatorStatus.STOPPED,
         description="starting | running | idle | stopped | failed",

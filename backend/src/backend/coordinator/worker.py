@@ -1,0 +1,103 @@
+"""
+Per-chat process entry point.
+Launched by SessionManager as an isolated OS process per chat session.
+Communicates with the host parent process via JSON Lines over stdio.
+"""
+
+from typing import Any
+import argparse
+import asyncio
+import json
+import logging
+import sys
+
+from backend.coordinator.coordinator_agent import CoordinatorAgent
+from backend.tools.default_agent_tools.common import SessionContext
+
+logger = logging.getLogger("coordinator_worker")
+
+
+def _emit(event: dict[str, Any]) -> None:
+    """Emits a JSON Line to stdout for the parent process to stream."""
+    sys.stdout.write(json.dumps(event) + "\n")
+    sys.stdout.flush()
+
+
+async def run_worker_loop(hotel_id: int, session_id: str, language: str | None = None) -> None:
+    """Standard IO event loop for the chat worker."""
+    ctx = SessionContext(
+        hotel_id=hotel_id,
+        session_id=session_id,
+        language=language,
+    )
+    coordinator = CoordinatorAgent(ctx=ctx)
+
+    _emit({"type": "ready", "session_id": session_id, "hotel_id": hotel_id})
+
+    # Read JSON lines from stdin
+    loop = asyncio.get_event_loop()
+    reader = asyncio.StreamReader()
+    protocol = asyncio.StreamReaderProtocol(reader)
+    await loop.connect_read_pipe(lambda: protocol, sys.stdin)
+
+    while True:
+        line_bytes = await reader.readline()
+        if not line_bytes:
+            # EOF, parent closed connection
+            break
+
+        line = line_bytes.decode("utf-8").strip()
+        if not line:
+            continue
+
+        try:
+            req = json.loads(line)
+        except json.JSONDecodeError:
+            _emit({"type": "error", "code": "bad_json", "message": "Malformed JSON line received."})
+            continue
+
+        req_type = req.get("type")
+        if req_type == "ping":
+            _emit({"type": "pong"})
+            continue
+
+        if req_type == "stop":
+            _emit({"type": "stopped"})
+            break
+
+        if req_type == "run":
+            messages = req.get("messages", [])
+            run_id = req.get("run_id", "run_1")
+
+            def on_status_callback(label: str):
+                _emit({"type": "status", "run_id": run_id, "label": label})
+
+            try:
+                result = await coordinator.run(messages, on_status=on_status_callback)
+                _emit({
+                    "type": "final",
+                    "run_id": run_id,
+                    "text": result.get("reply", ""),
+                    "limit_reached": result.get("limit_reached"),
+                })
+                _emit({"type": "done", "run_id": run_id})
+            except Exception as exc:
+                logger.exception("Error executing run in worker process")
+                _emit({"type": "error", "run_id": run_id, "code": "worker_error", "message": str(exc)})
+
+
+def main():
+    parser = argparse.ArgumentParser(description="HotelMate Chat Session Worker Process")
+    parser.add_argument("--hotel-id", type=int, required=True, help="Hotel ID")
+    parser.add_argument("--session-id", type=str, required=True, help="Session UUID")
+    parser.add_argument("--language", type=str, default=None, help="Initial language hint")
+    args = parser.parse_args()
+
+    try:
+        asyncio.run(run_worker_loop(args.hotel_id, args.session_id, args.language))
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()
