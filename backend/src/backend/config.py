@@ -38,6 +38,9 @@ if not HOTEL_INFORMATION_UPLOAD_DIR.is_absolute():
 HOTEL_INFORMATION_VECTOR_DIR: Path = Path(
     os.getenv("HOTEL_INFORMATION_VECTOR_DIR", str(BASE_DIR / "data" / "hotel_information_vectors"))
 )
+SPECIALIZED_AGENT_TOOLS_DIR: Path = Path(
+    os.getenv("AGENT_TOOLS_DIR", str(BASE_DIR / "src" / "backend" / "tools" / "specialized_agents"))
+)
 OLLAMA_BASE_URL: str = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
 OLLAMA_EMBEDDING_MODEL: str = os.getenv("OLLAMA_EMBEDDING_MODEL", "nomic-embed-text").strip()
 

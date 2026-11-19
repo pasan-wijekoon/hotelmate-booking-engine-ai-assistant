@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from backend.db.database import db_manager
+from backend.tools.specialized_agents.runtime import load_approved_tools
 from backend.tools.default_agent_tools.common import (
     SessionContext,
     ToolDefinition,
@@ -138,12 +139,13 @@ async def load_specialized_agents(ctx: SessionContext) -> list[AgentDescriptor]:
         desc = doc.get("description", "")
         if "Inputs:" not in desc:
             desc += " Inputs: user query. Output: service data."
+        approved_tools = load_approved_tools(doc)
         agents.append(
             AgentDescriptor(
                 name=doc.get("name", "specialized_agent"),
                 description=desc,
                 instructions=doc.get("instructions", ""),
-                tools=[],
+                tools=approved_tools,
             )
         )
     return agents
