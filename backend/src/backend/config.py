@@ -40,3 +40,18 @@ HOTEL_INFORMATION_VECTOR_DIR: Path = Path(
 )
 OLLAMA_BASE_URL: str = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
 OLLAMA_EMBEDDING_MODEL: str = os.getenv("OLLAMA_EMBEDDING_MODEL", "nomic-embed-text").strip()
+
+# OpenRouter / LLM Configuration
+OPENROUTER_API_KEY: str = (os.getenv("OPENROUTER_API_KEY") or "").strip()
+OPENROUTER_MODEL: str = os.getenv("OPENROUTER_MODEL", "google/gemma-4-26b-a4b-it").strip()
+OPENROUTER_BASE_URL: str = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
+
+# AI Runtime & Governance Settings
+MAX_CHAT_PROCESSES: int = int(os.getenv("MAX_CHAT_PROCESSES", "50"))
+CHAT_PROCESS_IDLE_TIMEOUT_SECONDS: int = int(os.getenv("CHAT_PROCESS_IDLE_TIMEOUT_SECONDS", "900"))  # 15 minutes
+MAX_COORDINATOR_STEPS: int = int(os.getenv("MAX_COORDINATOR_STEPS", "10"))
+MAX_DELEGATIONS_PER_RUN: int = int(os.getenv("MAX_DELEGATIONS_PER_RUN", "4"))
+MAX_IDENTICAL_TOOL_CALLS: int = int(os.getenv("MAX_IDENTICAL_TOOL_CALLS", "2"))
+RUN_TIMEOUT_SECONDS: float = float(os.getenv("RUN_TIMEOUT_SECONDS", "60.0"))
+
+

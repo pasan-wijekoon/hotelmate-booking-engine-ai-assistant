@@ -12,6 +12,7 @@ class BookingFlowStep(str, Enum):
     SUMMARY_SHOWN = "summary_shown"
     CONFIRMED = "confirmed"
     RECHECKED = "rechecked"
+    TENTATIVE_BOOKED = "tentative_booked"
     PAID = "paid"
     BOOKED = "booked"
 
@@ -26,21 +27,29 @@ class PaymentStatus(str, Enum):
 class RecoveryStatus(str, Enum):
     NONE = "none"
     PAID_NO_BOOKING = "paid_no_booking"
+    PAID_NOT_CONFIRMED = "paid_not_confirmed"
+    UNPAID_TENTATIVE = "unpaid_tentative"
     RESOLVED = "resolved"
 
 
 class SharedState(MongoBaseModel):
     """What the guest has chosen so far. Written through tools only."""
 
+    language: Optional[str] = Field(default=None, description="BCP-47 language tag of the last guest message")
     check_in: Optional[datetime] = Field(default=None, description="Check-in date")
     check_out: Optional[datetime] = Field(default=None, description="Check-out date")
     adults: Optional[int] = Field(default=None, ge=1)
     children: Optional[int] = Field(default=None, ge=0)
-    room_type: Optional[str] = Field(default=None)
-    meal_plan: Optional[str] = Field(default=None)
-    rate_plan_id: Optional[str] = Field(default=None, description="Rate plan chosen from the PMS")
-    guest_name: Optional[str] = Field(default=None, description="Personal data — follows retention policy")
-    guest_email: Optional[str] = Field(default=None, description="Personal data — follows retention policy")
+    room_type_id: Optional[int] = Field(default=None, description="Selected room type ID from PMS")
+    room_type: Optional[str] = Field(default=None, description="Selected room type name")
+    rate_plan_id: Optional[int] = Field(default=None, description="Rate plan chosen from the PMS")
+    meal_plan_id: Optional[int] = Field(default=None, description="Selected meal plan ID from PMS")
+    meal_plan: Optional[str] = Field(default=None, description="Selected meal plan name")
+    residency: Optional[str] = Field(default=None, description="'local' or 'foreign'")
+    country: Optional[str] = Field(default=None, description="Country of residence if foreign")
+    guest_name: Optional[str] = Field(default=None, description="Personal data — masked to model")
+    guest_email: Optional[str] = Field(default=None, description="Personal data — masked to model")
+    guest_phone: Optional[str] = Field(default=None, description="Personal data — masked to model")
     selected_package_ids: list[int] = Field(
         default_factory=list,
         description="PMS package IDs selected for the current booking",
@@ -57,13 +66,16 @@ class BookingFlow(MongoBaseModel):
     quote_amount: Optional[Decimal] = Field(default=None, description="Decimal128 in MongoDB")
     quote_expires_at: Optional[datetime] = Field(default=None)
     confirmed_at: Optional[datetime] = Field(default=None)
+    summary_hash: Optional[str] = Field(default=None, description="Confirmation token derived from summary")
     payment_status: PaymentStatus = Field(default=PaymentStatus.NONE)
     payment_ref: Optional[str] = Field(default=None, description="PayPlus reference")
     idempotency_key: Optional[str] = Field(
         default=None,
         description="Unique key — stops a repeated request from creating a second booking",
     )
-    pms_booking_id: Optional[str] = Field(default=None, description="Set only when the PMS confirms the booking")
+    pms_reservation_id: Optional[str] = Field(default=None, description="PMS reservation record ID")
+    pms_reservation_no: Optional[str] = Field(default=None, description="PMS customer reservation number")
+    pms_booking_id: Optional[str] = Field(default=None, description="Legacy alias for reservation ID")
     recovery_status: RecoveryStatus = Field(default=RecoveryStatus.NONE)
 
 

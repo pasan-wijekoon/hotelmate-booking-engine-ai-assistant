@@ -1,0 +1,108 @@
+"""
+Shared tool utilities, envelope formatting, validators, and description linting.
+"""
+
+from dataclasses import dataclass, field
+from datetime import date, datetime
+import re
+from typing import Any, Callable, Mapping
+
+from backend.service.pms_client import PmsClient, default_pms_client
+
+
+@dataclass(frozen=True)
+class SessionContext:
+    """Session context bound into tools during a chat session."""
+    hotel_id: int
+    session_id: str
+    language: str | None = None
+    pms: PmsClient = field(default_factory=lambda: default_pms_client)
+    db: Any = None
+
+
+def success_envelope(data: Any = None, meta: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Uniform success response envelope."""
+    res = {
+        "success": True,
+        "data": data,
+        "error": None,
+    }
+    if meta is not None:
+        res["meta"] = meta
+    return res
+
+
+def error_envelope(code: str, message: str, meta: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Uniform error response envelope."""
+    res = {
+        "success": False,
+        "data": None,
+        "error": {
+            "code": code,
+            "message": message,
+        },
+    }
+    if meta is not None:
+        res["meta"] = meta
+    return res
+
+
+def validate_positive_int(value: Any, field_name: str) -> int:
+    """Ensure value is a positive integer > 0."""
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError(f"{field_name} must be a positive integer.")
+    return value
+
+
+def validate_non_negative_int(value: Any, field_name: str) -> int:
+    """Ensure value is a non-negative integer >= 0."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{field_name} must be a non-negative integer.")
+    return value
+
+
+def parse_iso_date(value: Any, field_name: str) -> date:
+    """Parse string to ISO date."""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field_name} is required.")
+    raw = value.strip()
+    try:
+        return date.fromisoformat(raw[:10])
+    except ValueError:
+        try:
+            return datetime.fromisoformat(raw.replace("Z", "+00:00")).date()
+        except ValueError as exc:
+            raise ValueError(f"{field_name} must be an ISO date (YYYY-MM-DD).") from exc
+
+
+def validate_stay_dates(check_in: str, check_out: str) -> tuple[date, date]:
+    """Validate check-in and check-out dates."""
+    cin = parse_iso_date(check_in, "check_in")
+    cout = parse_iso_date(check_out, "check_out")
+    if cout <= cin:
+        raise ValueError("check_out date must be after check_in date.")
+    return cin, cout
+
+
+def validate_description(description: str, name: str = "tool/agent") -> None:
+    """
+    Validates that a tool or agent description matches the required structure:
+    - Inputs: ...
+    - Output: ...
+    """
+    if not description or not isinstance(description, str):
+        raise ValueError(f"{name} description is empty or not a string.")
+    if "Inputs:" not in description:
+        raise ValueError(f"{name} description is missing 'Inputs:' section.")
+    if "Output:" not in description:
+        raise ValueError(f"{name} description is missing 'Output:' section.")
+
+
+@dataclass
+class ToolDefinition:
+    name: str
+    description: str
+    fn: Callable[..., Any]
+
+    def __post_init__(self):
+        validate_description(self.description, self.name)
