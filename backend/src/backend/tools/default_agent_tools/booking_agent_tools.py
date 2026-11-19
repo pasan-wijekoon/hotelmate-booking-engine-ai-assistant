@@ -399,6 +399,82 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
             return success_envelope(data=res)
         return error_envelope("recheck_failed", res.get("error", "Unavailable"), meta=res)
 
+    # ------------------------------------------------------------------ #
+    #  Guest contact recording tools — run inside the session process     #
+    #  and persist directly to agent_states in MongoDB.                   #
+    # ------------------------------------------------------------------ #
+
+    async def record_guest_name(guest_name: str) -> dict[str, Any]:
+        """
+        Persist the guest's full name to the shared session state in MongoDB.
+        Inputs: guest_name (str, required, 1-120 chars).
+        Output: success confirmation or validation error.
+        """
+        if not isinstance(guest_name, str) or not guest_name.strip():
+            return error_envelope("validation_error", "guest_name is required.")
+        name = guest_name.strip()
+        if len(name) > 120:
+            return error_envelope("validation_error", "guest_name must be 120 characters or fewer.")
+        try:
+            from backend.coordinator.state_service import default_state_service
+            doc = await default_state_service.get_or_create(ctx.hotel_id, ctx.session_id)
+            await default_state_service.update_shared_state(
+                hotel_id=ctx.hotel_id,
+                session_id=ctx.session_id,
+                expected_version=doc.get("version", 1),
+                updates={"guest_name": name},
+                writer_name="booking",
+            )
+            return success_envelope(data={"field": "guest_name", "recorded": True})
+        except Exception as exc:
+            return error_envelope("state_error", str(exc))
+
+    async def record_guest_email(guest_email: str) -> dict[str, Any]:
+        """
+        Persist the guest's email address to the shared session state in MongoDB.
+        Inputs: guest_email (str, valid email address).
+        Output: success confirmation or validation error.
+        """
+        if not isinstance(guest_email, str) or not _EMAIL_PATTERN.fullmatch(guest_email.strip()):
+            return error_envelope("validation_error", "guest_email must be a valid email address.")
+        email = guest_email.strip()
+        try:
+            from backend.coordinator.state_service import default_state_service
+            doc = await default_state_service.get_or_create(ctx.hotel_id, ctx.session_id)
+            await default_state_service.update_shared_state(
+                hotel_id=ctx.hotel_id,
+                session_id=ctx.session_id,
+                expected_version=doc.get("version", 1),
+                updates={"guest_email": email},
+                writer_name="booking",
+            )
+            return success_envelope(data={"field": "guest_email", "recorded": True})
+        except Exception as exc:
+            return error_envelope("state_error", str(exc))
+
+    async def record_guest_phone(guest_phone: str) -> dict[str, Any]:
+        """
+        Persist the guest's phone number to the shared session state in MongoDB.
+        Inputs: guest_phone (str, international format preferred, e.g. +94711234567).
+        Output: success confirmation or validation error.
+        """
+        if not isinstance(guest_phone, str) or not _PHONE_PATTERN.fullmatch(guest_phone.strip()):
+            return error_envelope("validation_error", "guest_phone must be a valid phone number.")
+        phone = guest_phone.strip()
+        try:
+            from backend.coordinator.state_service import default_state_service
+            doc = await default_state_service.get_or_create(ctx.hotel_id, ctx.session_id)
+            await default_state_service.update_shared_state(
+                hotel_id=ctx.hotel_id,
+                session_id=ctx.session_id,
+                expected_version=doc.get("version", 1),
+                updates={"guest_phone": phone},
+                writer_name="booking",
+            )
+            return success_envelope(data={"field": "guest_phone", "recorded": True})
+        except Exception as exc:
+            return error_envelope("state_error", str(exc))
+
     return [
         ToolDefinition(
             name="prepare_booking_summary",
@@ -417,5 +493,35 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
                 "Output: availability status and fresh rate calculation."
             ),
             fn=recheck,
+        ),
+        ToolDefinition(
+            name="record_guest_name",
+            description=(
+                "Records the guest's full name directly into the session state in MongoDB. "
+                "Call this as soon as the guest provides their name during booking. "
+                "Inputs: guest_name (str, 1-120 characters). "
+                "Output: success confirmation."
+            ),
+            fn=record_guest_name,
+        ),
+        ToolDefinition(
+            name="record_guest_email",
+            description=(
+                "Records the guest's email address directly into the session state in MongoDB. "
+                "Call this as soon as the guest provides their email. "
+                "Inputs: guest_email (str, valid email address). "
+                "Output: success confirmation."
+            ),
+            fn=record_guest_email,
+        ),
+        ToolDefinition(
+            name="record_guest_phone",
+            description=(
+                "Records the guest's phone number directly into the session state in MongoDB. "
+                "Call this as soon as the guest provides their phone number. "
+                "Inputs: guest_phone (str, e.g. +94711234567). "
+                "Output: success confirmation."
+            ),
+            fn=record_guest_phone,
         ),
     ]
