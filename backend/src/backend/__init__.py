@@ -1,3 +1,1 @@
-from backend.main import app, main
-
-__all__ = ["app", "main"]
+# Empty package root to prevent eager booting of FastAPI / Chroma on submodule imports.

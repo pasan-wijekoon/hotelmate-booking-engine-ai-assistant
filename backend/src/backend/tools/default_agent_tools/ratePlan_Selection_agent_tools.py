@@ -321,6 +321,7 @@ async def offer_hotel_rate_plans(
 ) -> dict[str, Any]:
     """List live PMS rate plans for the guest."""
     try:
+        _validate_positive_id(hotel_id, "hotel_id")
         plans = await fetch_hotel_rate_plans(hotel_id, is_cm_active)
     except (PMSRatePlanError, ValueError) as exc:
         return {"success": False, "error": str(exc), "rate_plans": [], "count": 0}

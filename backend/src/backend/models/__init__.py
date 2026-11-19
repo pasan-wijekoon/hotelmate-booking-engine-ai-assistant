@@ -21,9 +21,12 @@ from backend.models.chat_session import (
 
 from backend.models.agent import (
     AgentStatus,
+    AgentType,
     ToolApprovalStatus,
     AgentTool,
+    DefaultAgentTool,
     Agent,
+    DefaultAgent,
     AgentCreate,
     AgentUpdate,
 )

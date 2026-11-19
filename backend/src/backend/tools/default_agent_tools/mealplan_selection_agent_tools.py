@@ -119,6 +119,7 @@ async def offer_hotel_meal_plans() -> dict[str, Any]:
 async def select_hotel_meal_plan(meal_plan_id: int) -> dict[str, Any]:
     """Validate a PMS meal plan before booking."""
     try:
+        _validate_meal_plan_id(meal_plan_id)
         meal_plan = await fetch_meal_plan_detail(meal_plan_id)
     except (PMSMealPlanError, ValueError) as exc:
         return {"success": False, "error": str(exc), "selected": None}

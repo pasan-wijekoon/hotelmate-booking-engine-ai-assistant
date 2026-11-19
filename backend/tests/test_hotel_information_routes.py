@@ -239,7 +239,6 @@ def test_index_source_resolves_legacy_path_from_configured_shared_root(monkeypat
     shared_file.parent.mkdir(parents=True)
     shared_file.write_text("# Pool rules", encoding="utf-8")
     monkeypatch.setattr(hotel_information_routes, "HOTEL_INFORMATION_UPLOAD_DIR", shared_root)
-    monkeypatch.setattr(hotel_information_routes, "LEGACY_HOTEL_INFORMATION_UPLOAD_DIR", legacy_root)
     monkeypatch.setattr(hotel_information_routes, "BASE_DIR", tmp_path / "backend")
 
     file_metadata = {

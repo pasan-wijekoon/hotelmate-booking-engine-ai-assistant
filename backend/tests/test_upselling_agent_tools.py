@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from backend.tools.default_agent_tools import Upselling_agent_tools
+from backend.tools.default_agent_tools import upselling_agent_tools as Upselling_agent_tools
 
 
 @pytest.mark.asyncio

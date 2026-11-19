@@ -12,6 +12,12 @@ class AgentStatus(str, Enum):
     OFF = "off"
 
 
+class AgentType(str, Enum):
+    SUPERVISOR = "supervisor"
+    DEFAULT = "default"
+    SPECIALIZED = "specialized"
+
+
 class ToolApprovalStatus(str, Enum):
     DRAFT = "draft"
     TESTED = "tested"
@@ -46,6 +52,10 @@ class AgentTool(BaseModel):
         default=ToolApprovalStatus.DRAFT,
         description="Only 'approved' tools run",
     )
+
+
+class DefaultAgentTool(AgentTool):
+    """Tool embedded in a platform-wide default agent."""
 
 
 class Agent(MongoBaseModel):
@@ -85,6 +95,21 @@ class Agent(MongoBaseModel):
         if len(names) != len(set(names)):
             raise ValueError("Tool names must be unique within an agent")
         return tools
+
+
+class DefaultAgent(Agent):
+    """Platform-wide agent template, not scoped to a hotel."""
+
+    hotel_id: Optional[int] = Field(default=None, description="Default agents are not hotel-scoped")
+    agent_type: AgentType = Field(default=AgentType.DEFAULT)
+    tools: list[DefaultAgentTool] = Field(default_factory=list)
+
+    @field_validator("hotel_id")
+    @classmethod
+    def validate_hotel_id(cls, v):
+        if v is not None:
+            raise ValueError("Default agents cannot have a hotel_id")
+        return v
 
 
 class AgentCreate(BaseModel):
