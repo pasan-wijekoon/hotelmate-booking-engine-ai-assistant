@@ -136,3 +136,68 @@ async def remove_hotel_package(package_id: int) -> dict[str, Any]:
         "removed_package_id": package_id,
         "confirmed_in_booking": False,
     }
+
+
+from backend.tools.default_agent_tools.common import (
+    SessionContext,
+    ToolDefinition,
+    error_envelope,
+    success_envelope,
+    validate_positive_int,
+)
+
+
+def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
+    """Build context-bound upselling tools."""
+    hotel_id = ctx.hotel_id
+
+    async def offer_packages(stay_nights: int | None = None) -> dict[str, Any]:
+        """Offer packages for the current stay."""
+        res = await offer_hotel_packages(hotel_id=hotel_id, stay_nights=stay_nights)
+        if res.get("success"):
+            return success_envelope(data=res)
+        return error_envelope("packages_error", res.get("error", "Error"), meta=res)
+
+    async def select_package(package_id: int) -> dict[str, Any]:
+        """Validate and select a package."""
+        res = await select_hotel_package(hotel_id=hotel_id, package_id=package_id)
+        if res.get("success"):
+            return success_envelope(data=res)
+        return error_envelope("select_package_error", res.get("error", "Error"), meta=res)
+
+    async def remove_package(package_id: int) -> dict[str, Any]:
+        """Remove a selected package."""
+        res = await remove_hotel_package(package_id=package_id)
+        if res.get("success"):
+            return success_envelope(data=res)
+        return error_envelope("remove_package_error", res.get("error", "Error"), meta=res)
+
+    return [
+        ToolDefinition(
+            name="offer_packages",
+            description=(
+                "Lists available extra packages (spa, tours, airport pickup) for the hotel. "
+                "Inputs: stay_nights (optional int). "
+                "Output: packages list with package_id, description, price, and currency."
+            ),
+            fn=offer_packages,
+        ),
+        ToolDefinition(
+            name="select_package",
+            description=(
+                "Validates and selects a package to add to the booking. "
+                "Inputs: package_id (int). "
+                "Output: selected package details."
+            ),
+            fn=select_package,
+        ),
+        ToolDefinition(
+            name="remove_package",
+            description=(
+                "Removes a chosen package from the booking. "
+                "Inputs: package_id (int). "
+                "Output: confirmation of removal."
+            ),
+            fn=remove_package,
+        ),
+    ]

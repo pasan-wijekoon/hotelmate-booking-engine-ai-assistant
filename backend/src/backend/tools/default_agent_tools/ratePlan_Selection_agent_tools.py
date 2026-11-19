@@ -387,3 +387,101 @@ async def remove_hotel_rate_plan(
         "removed": True,
         "confirmed_in_booking": False,
     }
+
+
+from backend.tools.default_agent_tools.common import (
+    SessionContext,
+    ToolDefinition,
+    error_envelope,
+    success_envelope,
+    validate_positive_int,
+)
+
+
+def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
+    """Build context-bound rate plan tools."""
+    hotel_id = ctx.hotel_id
+
+    async def offer_rate_plans(is_cm_active: bool | None = None) -> dict[str, Any]:
+        """Offer rate plans for the current hotel."""
+        res = await offer_hotel_rate_plans(hotel_id=hotel_id, is_cm_active=is_cm_active)
+        if res.get("success"):
+            return success_envelope(data=res)
+        return error_envelope("rate_plans_error", res.get("error", "Error"), meta=res)
+
+    async def calculate_rate(
+        rate_plan_id: int,
+        currency_code: str | None = None,
+        meal_plan_id: int | None = None,
+        room_type_id: int | None = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
+        pax_count: int | None = None,
+    ) -> dict[str, Any]:
+        """Calculate rate totals for the current hotel."""
+        res = await calculate_hotel_rate(
+            hotel_id=hotel_id,
+            rate_plan_id=rate_plan_id,
+            currency_code=currency_code,
+            meal_plan_id=meal_plan_id,
+            room_type_id=room_type_id,
+            start_date=start_date,
+            end_date=end_date,
+            pax_count=pax_count,
+        )
+        if res.get("success"):
+            return success_envelope(data=res)
+        return error_envelope("calculate_rate_error", res.get("error", "Error"), meta=res)
+
+    async def select_rate_plan(rate_plan_id: int) -> dict[str, Any]:
+        """Validate and select a rate plan for the booking."""
+        res = await select_hotel_rate_plan(hotel_id=hotel_id, rate_plan_id=rate_plan_id)
+        if res.get("success"):
+            return success_envelope(data=res)
+        return error_envelope("select_rate_plan_error", res.get("error", "Error"), meta=res)
+
+    async def remove_rate_plan(rate_plan_id: int) -> dict[str, Any]:
+        """Remove a selected rate plan."""
+        res = await remove_hotel_rate_plan(rate_plan_id=rate_plan_id)
+        if res.get("success"):
+            return success_envelope(data=res)
+        return error_envelope("remove_rate_plan_error", res.get("error", "Error"), meta=res)
+
+    return [
+        ToolDefinition(
+            name="offer_rate_plans",
+            description=(
+                "Lists live rate plans for the hotel and room. "
+                "Inputs: is_cm_active (optional bool). "
+                "Output: rate_plans list with rate_plan_id, room_type_id, currency, and prices."
+            ),
+            fn=offer_rate_plans,
+        ),
+        ToolDefinition(
+            name="calculate_rate",
+            description=(
+                "Calculates total and daily rates for a rate plan and stay dates. "
+                "Inputs: rate_plan_id (int), start_date (ISO date), end_date (ISO date), currency_code (optional str), meal_plan_id (optional int), room_type_id (optional int), pax_count (optional int). "
+                "Output: calculation summary with total_rate, average_rate, child_rate, and daily_rates."
+            ),
+            fn=calculate_rate,
+        ),
+        ToolDefinition(
+            name="select_rate_plan",
+            description=(
+                "Validates and selects a rate plan before booking. "
+                "Inputs: rate_plan_id (int). "
+                "Output: selected rate plan details."
+            ),
+            fn=select_rate_plan,
+        ),
+        ToolDefinition(
+            name="remove_rate_plan",
+            description=(
+                "Removes a rate-plan selection before confirmation. "
+                "Inputs: rate_plan_id (int). "
+                "Output: confirmation of removal."
+            ),
+            fn=remove_rate_plan,
+        ),
+    ]

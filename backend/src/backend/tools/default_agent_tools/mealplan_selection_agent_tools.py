@@ -27,7 +27,7 @@ def _meal_plan_headers() -> dict[str, str]:
 
 def _public_meal_plan(meal_plan: dict[str, Any]) -> dict[str, Any]:
     return {
-        "meal_plan_id": meal_plan["mealPlanID"],
+        "meal_plan_id": meal_plan.get("mealPlanID"),
         "name": meal_plan.get("mealPlan"),
         "breakfast": meal_plan.get("breakFast"),
         "lunch": meal_plan.get("lunch"),
@@ -143,3 +143,68 @@ async def remove_hotel_meal_plan(meal_plan_id: int) -> dict[str, Any]:
         "removed": True,
         "confirmed_in_booking": False,
     }
+
+
+from backend.tools.default_agent_tools.common import (
+    SessionContext,
+    ToolDefinition,
+    error_envelope,
+    success_envelope,
+    validate_positive_int,
+)
+
+
+def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
+    """Build context-bound meal plan tools."""
+
+    async def offer_meal_plans() -> dict[str, Any]:
+        """List available meal plans from the PMS."""
+        res = await offer_hotel_meal_plans()
+        if res.get("success"):
+            return success_envelope(data=res)
+        return error_envelope("meal_plans_error", res.get("error", "Error"), meta=res)
+
+    async def select_meal_plan(meal_plan_id: int) -> dict[str, Any]:
+        """Validate and select a meal plan."""
+        res = await select_hotel_meal_plan(meal_plan_id=meal_plan_id)
+        if res.get("success"):
+            # Indicate that rate recalculation is recommended after meal plan selection
+            return success_envelope(data=res, meta={"needs": ["recalculate_rate"]})
+        return error_envelope("select_meal_plan_error", res.get("error", "Error"), meta=res)
+
+    async def remove_meal_plan(meal_plan_id: int) -> dict[str, Any]:
+        """Remove a selected meal plan."""
+        res = await remove_hotel_meal_plan(meal_plan_id=meal_plan_id)
+        if res.get("success"):
+            return success_envelope(data=res, meta={"needs": ["recalculate_rate"]})
+        return error_envelope("remove_meal_plan_error", res.get("error", "Error"), meta=res)
+
+    return [
+        ToolDefinition(
+            name="offer_meal_plans",
+            description=(
+                "Lists available meal plans. "
+                "Inputs: none. "
+                "Output: meal_plans list with meal_plan_id, name, and short_code."
+            ),
+            fn=offer_meal_plans,
+        ),
+        ToolDefinition(
+            name="select_meal_plan",
+            description=(
+                "Validates and selects a meal plan for the stay. "
+                "Inputs: meal_plan_id (int). "
+                "Output: selected meal plan and recalculation requirement."
+            ),
+            fn=select_meal_plan,
+        ),
+        ToolDefinition(
+            name="remove_meal_plan",
+            description=(
+                "Removes a chosen meal plan. "
+                "Inputs: meal_plan_id (int). "
+                "Output: confirmation of removal."
+            ),
+            fn=remove_meal_plan,
+        ),
+    ]

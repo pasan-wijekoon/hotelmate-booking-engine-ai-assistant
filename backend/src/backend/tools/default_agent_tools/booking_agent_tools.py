@@ -278,3 +278,144 @@ async def create_booking(
         "booking": None,
         "idempotency_key": idempotency_key.strip(),
     }
+
+
+from backend.tools.default_agent_tools.common import (
+    SessionContext,
+    ToolDefinition,
+    error_envelope,
+    success_envelope,
+    validate_positive_int,
+)
+
+
+async def create_tentative_booking_via_feed(
+    ctx: SessionContext,
+    summary: dict[str, Any],
+    guest_details: dict[str, Any],
+) -> dict[str, Any]:
+    """
+    Creates a tentative reservation via POST /api/reservation/booking-feed.
+    Uses status='tentative' as instructed.
+    """
+    hotel_id = ctx.hotel_id
+    pms = ctx.pms
+
+    # Construct BookingRevisionDto structure
+    payload = {
+        "hotel_id": hotel_id,
+        "ota_name": "BookingEngine AI Assistant",
+        "status": "tentative",
+        "arrival_date": summary.get("stay", {}).get("check_in"),
+        "departure_date": summary.get("stay", {}).get("check_out"),
+        "amount": summary.get("pricing", {}).get("total_amount"),
+        "currency": summary.get("pricing", {}).get("currency_code", "USD"),
+        "customer": {
+            "name": guest_details.get("first_name", "Guest"),
+            "surname": guest_details.get("last_name", ""),
+            "mail": guest_details.get("email", ""),
+            "phone": guest_details.get("phone", ""),
+            "country": guest_details.get("country", ""),
+        },
+        "rooms": [
+            {
+                "hotel_room_type_id": summary.get("room_type_id"),
+                "rate_plan_id": summary.get("rate_plan_id"),
+                "checkin_date": summary.get("stay", {}).get("check_in"),
+                "checkout_date": summary.get("stay", {}).get("check_out"),
+                "amount": summary.get("pricing", {}).get("total_amount"),
+            }
+        ],
+    }
+
+    try:
+        res = await pms.post_json("/api/reservation/booking-feed", json_data={"data": [{"attributes": payload}]})
+        return success_envelope(data={
+            "reservation_id": res.get("id") or res.get("reservation_id") or "tentative_feed_ack",
+            "status": "tentative",
+            "summary": summary,
+        })
+    except Exception as exc:
+        return error_envelope("booking_feed_failed", str(exc))
+
+
+def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
+    """Build context-bound booking tools."""
+    hotel_id = ctx.hotel_id
+
+    async def prepare_summary(
+        room_type_id: int,
+        rate_plan_id: int,
+        check_in: str,
+        check_out: str,
+        adults: int,
+        total_amount: str,
+        children: int = 0,
+        currency_code: str = "USD",
+        meal_plan_id: int | None = None,
+        special_requests: str | None = None,
+    ) -> dict[str, Any]:
+        """Prepares a booking summary with pricing and stay details."""
+        res = prepare_booking_summary(
+            hotel_id=hotel_id,
+            room_type_id=room_type_id,
+            rate_plan_id=rate_plan_id,
+            check_in=check_in,
+            check_out=check_out,
+            adults=adults,
+            total_amount=total_amount,
+            children=children,
+            currency_code=currency_code,
+            meal_plan_id=meal_plan_id,
+            special_requests=special_requests,
+        )
+        if res.get("success"):
+            return success_envelope(data=res.get("summary"))
+        return error_envelope("prepare_summary_failed", res.get("error", "Error"))
+
+    async def recheck(
+        room_type_id: int,
+        rate_plan_id: int,
+        check_in: str,
+        check_out: str,
+        adults: int,
+        children: int = 0,
+        meal_plan_id: int | None = None,
+        currency_code: str = "USD",
+    ) -> dict[str, Any]:
+        """Re-checks live room availability and pricing totals."""
+        res = await recheck_booking(
+            hotel_id=hotel_id,
+            room_type_id=room_type_id,
+            rate_plan_id=rate_plan_id,
+            check_in=check_in,
+            check_out=check_out,
+            adults=adults,
+            children=children,
+            meal_plan_id=meal_plan_id,
+            currency_code=currency_code,
+        )
+        if res.get("success"):
+            return success_envelope(data=res)
+        return error_envelope("recheck_failed", res.get("error", "Unavailable"), meta=res)
+
+    return [
+        ToolDefinition(
+            name="prepare_booking_summary",
+            description=(
+                "Builds a normalized booking summary for the guest to confirm. "
+                "Inputs: room_type_id (int), rate_plan_id (int), check_in (ISO date), check_out (ISO date), adults (int>=1), total_amount (str/Decimal), children (optional int), currency_code (optional str), meal_plan_id (optional int), special_requests (optional str). "
+                "Output: booking summary with confirmation_token, stay details, and pricing."
+            ),
+            fn=prepare_summary,
+        ),
+        ToolDefinition(
+            name="recheck_booking",
+            description=(
+                "Re-checks availability and rates immediately before tentative booking creation. "
+                "Inputs: room_type_id (int), rate_plan_id (int), check_in (ISO date), check_out (ISO date), adults (int>=1), children (optional int), meal_plan_id (optional int), currency_code (optional str). "
+                "Output: availability status and fresh rate calculation."
+            ),
+            fn=recheck,
+        ),
+    ]

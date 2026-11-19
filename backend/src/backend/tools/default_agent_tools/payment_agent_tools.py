@@ -210,3 +210,49 @@ async def create_payplus_session(
         "amount": str(amount),
         "currency": currency.strip().upper(),
     }
+
+
+from backend.tools.default_agent_tools.common import (
+    SessionContext,
+    ToolDefinition,
+    error_envelope,
+    success_envelope,
+)
+
+
+def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
+    """Build context-bound payment tools."""
+    hotel_id = ctx.hotel_id
+
+    async def create_payment_link(
+        booking_summary: dict[str, Any],
+        confirmation_token: str,
+        order_id: str,
+        redirect_url: str = "https://hotelmate.app/booking/complete",
+        customer_info: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Creates a PayPlus payment session URL for the booking."""
+        summary = dict(booking_summary)
+        summary["hotel_id"] = hotel_id
+        res = await create_payplus_session(
+            booking_summary=summary,
+            confirmation_token=confirmation_token,
+            order_id=order_id,
+            redirect_url=redirect_url,
+            customer_info=customer_info,
+        )
+        if res.get("success"):
+            return success_envelope(data=res)
+        return error_envelope("payment_link_failed", res.get("error", "Error"), meta=res)
+
+    return [
+        ToolDefinition(
+            name="create_payment_link",
+            description=(
+                "Generates a secure hosted PayPlus payment link for a confirmed booking. "
+                "Inputs: booking_summary (dict), confirmation_token (str), order_id (str), redirect_url (optional str), customer_info (optional dict). "
+                "Output: payment_url and order metadata."
+            ),
+            fn=create_payment_link,
+        ),
+    ]
