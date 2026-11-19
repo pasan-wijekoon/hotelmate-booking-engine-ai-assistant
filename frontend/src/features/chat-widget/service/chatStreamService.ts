@@ -1,0 +1,100 @@
+/**
+ * Service to connect frontend chat widget with the backend SSE stream /api/chat/stream
+ */
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+
+export interface SSEStreamCallbacks {
+  onStatus?: (label: string) => void;
+  onReplyChunk?: (chunk: string) => void;
+  onUIEvent?: (payload: any) => void;
+  onError?: (err: { code?: string; message: string }) => void;
+  onDone?: () => void;
+}
+
+export async function streamChatReply(
+  hotelId: number,
+  sessionId: string,
+  message: string,
+  callbacks: SSEStreamCallbacks,
+  signal?: AbortSignal
+): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/api/chat/stream`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+    },
+    body: JSON.stringify({
+      hotel_id: hotelId,
+      session_id: sessionId,
+      message,
+    }),
+    signal,
+  });
+
+  if (!response.ok) {
+    let errorDetail = 'Failed to connect to chat stream';
+    try {
+      const data = await response.json();
+      errorDetail = data.detail || errorDetail;
+    } catch {
+      // ignore
+    }
+    throw new Error(errorDetail);
+  }
+
+  if (!response.body) {
+    throw new Error('ReadableStream not supported on this browser.');
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n\n');
+    buffer = lines.pop() || '';
+
+    for (const rawEvent of lines) {
+      if (!rawEvent.trim()) continue;
+      const eventLines = rawEvent.split('\n');
+      let eventType = 'message';
+      let eventData = '';
+
+      for (const el of eventLines) {
+        if (el.startsWith('event: ')) {
+          eventType = el.slice(7).trim();
+        } else if (el.startsWith('data: ')) {
+          eventData = el.slice(6).trim();
+        }
+      }
+
+      if (!eventData) continue;
+      try {
+        const parsed = JSON.parse(eventData);
+        if (eventType === 'status' && callbacks.onStatus) {
+          callbacks.onStatus(parsed.label);
+        } else if (eventType === 'reply' && callbacks.onReplyChunk) {
+          callbacks.onReplyChunk(parsed.text || '');
+        } else if (eventType === 'ui' && callbacks.onUIEvent) {
+          callbacks.onUIEvent(parsed);
+        } else if (eventType === 'error' && callbacks.onError) {
+          callbacks.onError(parsed);
+        } else if (eventType === 'done' && callbacks.onDone) {
+          callbacks.onDone();
+        }
+      } catch {
+        // ignore parse error on incomplete chunks
+      }
+    }
+  }
+
+  if (callbacks.onDone) {
+    callbacks.onDone();
+  }
+}

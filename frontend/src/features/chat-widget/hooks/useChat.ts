@@ -3,6 +3,7 @@ import type { ChatSession, ChatMessage, ChatConfig } from '../types/chat';
 import { DEFAULT_CONFIG } from '../types/chat';
 import { loadChatData, saveChatData, createNewSession } from '../service/chatStorage';
 import { streamMockReply } from '../service/mockChatService';
+import { streamChatReply } from '../service/chatStreamService';
 import { generateId, autoGenerateTitle } from '../utils/formatters';
 import {
   createSessionOnBackend,
@@ -188,13 +189,33 @@ export const useChat = ({
       let errorMessage = '';
 
       try {
-        const history = [...(activeSession?.msgs ?? []), userMsg]
-          .filter(message => message.text.trim())
-          .slice(-20);
-        await streamMockReply(history.at(-1)?.text ?? '', chunk => {
-          liveMessage.text += chunk;
-          setStreamingMessage({ ...liveMessage });
-        }, controller.signal);
+        const useMock = import.meta.env.VITE_USE_MOCK_CHAT === 'true';
+        if (useMock) {
+          const history = [...(activeSession?.msgs ?? []), userMsg]
+            .filter(message => message.text.trim())
+            .slice(-20);
+          await streamMockReply(history.at(-1)?.text ?? '', chunk => {
+            liveMessage.text += chunk;
+            setStreamingMessage({ ...liveMessage });
+          }, controller.signal);
+        } else {
+          await streamChatReply(
+            config.hotelId,
+            activeSession?.id || generateId(),
+            userMsg.text,
+            {
+              onReplyChunk: (chunk: string) => {
+                liveMessage.text += chunk;
+                setStreamingMessage({ ...liveMessage });
+              },
+              onError: (err) => {
+                hasError = true;
+                errorMessage = err.message || 'Stream error';
+              },
+            },
+            controller.signal
+          );
+        }
       } catch (err: unknown) {
         if ((err as Error)?.name === 'AbortError' || controller.signal.aborted) {
           isAborted = true;
