@@ -67,15 +67,27 @@ class BM25Index:
 
 
 async def _embed_query(query: str) -> list[float]:
-    """Embed query via Ollama."""
+    """Embed query via Ollama (supports both /api/embed and /api/embeddings)."""
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
+            # First try newer Ollama /api/embed
+            res = await client.post(
+                f"{OLLAMA_BASE_URL}/api/embed",
+                json={"model": OLLAMA_EMBEDDING_MODEL, "input": query},
+            )
+            if res.is_success:
+                data = res.json()
+                embeddings = data.get("embeddings", [])
+                if embeddings and isinstance(embeddings[0], list):
+                    return [float(v) for v in embeddings[0]]
+            
+            # Fallback to older /api/embeddings
             res = await client.post(
                 f"{OLLAMA_BASE_URL}/api/embeddings",
                 json={"model": OLLAMA_EMBEDDING_MODEL, "prompt": query},
             )
             if res.is_success:
-                return res.json().get("embedding", [])
+                return [float(v) for v in res.json().get("embedding", [])]
     except Exception:
         pass
     return []
