@@ -51,7 +51,7 @@ class ActiveProcess:
     async def read_events(self) -> AsyncGenerator[dict[str, Any], None]:
         if self.proc.stdout is None:
             return
-        while self.is_alive():
+        while True:
             line_bytes = await self.proc.stdout.readline()
             if not line_bytes:
                 break
