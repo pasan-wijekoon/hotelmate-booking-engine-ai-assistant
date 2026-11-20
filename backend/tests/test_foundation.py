@@ -96,6 +96,7 @@ async def test_pms_client_errors():
         await client.get_json("/not_found")
     assert exc_info.value.status_code == 404
     assert exc_info.value.code == "not_found"
+    assert "Not Found" not in str(exc_info.value)
 
 
 @pytest.mark.asyncio
