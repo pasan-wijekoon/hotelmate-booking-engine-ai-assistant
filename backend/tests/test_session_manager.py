@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock, MagicMock
 import asyncio
 import pytest
 
-from backend.coordinator.session_manager import SessionManager, SessionCapacityError
+from backend.coordinator.session_manager import ActiveProcess, SessionManager, SessionCapacityError
 
 
 @pytest.mark.asyncio
@@ -77,3 +77,20 @@ async def test_session_capacity_limit(monkeypatch):
 
     with pytest.raises(SessionCapacityError):
         await sm.get_or_start(hotel_id=1, session_id="s2")
+
+
+@pytest.mark.asyncio
+async def test_read_events_drains_output_after_worker_exit():
+    sm = SessionManager()
+    mock_proc = MagicMock()
+    mock_proc.returncode = 0
+    mock_proc.stdout.readline = AsyncMock(side_effect=[
+        b'{"type": "final", "text": "Complete"}\n',
+        b'{"type": "done"}\n',
+        b"",
+    ])
+    active = ActiveProcess(1, "exited-session", mock_proc)
+
+    events = [event async for event in active.read_events()]
+
+    assert [event["type"] for event in events] == ["final", "done"]
