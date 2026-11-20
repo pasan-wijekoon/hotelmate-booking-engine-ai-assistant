@@ -17,7 +17,7 @@ from backend.config import (
     RUN_TIMEOUT_SECONDS,
 )
 from backend.coordinator.catalog import get_default_agent_catalog, load_specialized_agents
-from backend.coordinator.llm import OllamaChatClient, FakeChatClient
+from backend.coordinator.llm import create_chat_client
 from backend.coordinator.rules import LOCKED_PLATFORM_RULES
 from backend.coordinator.state_service import default_state_service
 from backend.tools.default_agent_tools.common import SessionContext, ToolDefinition
@@ -40,7 +40,7 @@ class CoordinatorAgent:
         state_service: Any = default_state_service,
     ):
         self.ctx = ctx
-        self.llm = llm_client or OllamaChatClient()
+        self.llm = llm_client or create_chat_client()
         self.state_service = state_service
 
     async def _build_tool_catalog(self) -> tuple[dict[str, ToolDefinition], list[dict[str, Any]]]:

@@ -164,6 +164,10 @@ class SessionManager:
             "OLLAMA_BASE_URL": os.environ.get("OLLAMA_BASE_URL", ""),
             "OLLAMA_CHAT_MODEL": os.environ.get("OLLAMA_CHAT_MODEL", ""),
             "OLLAMA_EMBEDDING_MODEL": os.environ.get("OLLAMA_EMBEDDING_MODEL", ""),
+            "LLM_LOCAL": os.environ.get("LLM_LOCAL", ""),
+            "LLM_CLOUD": os.environ.get("LLM_CLOUD", ""),
+            "GOOGLE_API_KEY": os.environ.get("GOOGLE_API_KEY", ""),
+            "GEMINI_MODEL": os.environ.get("GEMINI_MODEL", ""),
         }
 
         try:

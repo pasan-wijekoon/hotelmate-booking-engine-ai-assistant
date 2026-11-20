@@ -7,7 +7,13 @@ from typing import Any, Callable, Mapping
 import json
 import httpx
 
-from backend.config import OLLAMA_BASE_URL, OLLAMA_CHAT_MODEL
+from backend.config import (
+    GEMINI_MODEL,
+    GOOGLE_API_KEY,
+    LLM_CLOUD,
+    OLLAMA_BASE_URL,
+    OLLAMA_CHAT_MODEL,
+)
 
 
 class LLMError(RuntimeError):
@@ -70,6 +76,44 @@ class OllamaChatClient:
             return {"role": "assistant", "content": message.get("content", ""), "tool_calls": message.get("tool_calls", [])}
         except (KeyError, IndexError, ValueError) as exc:
             raise LLMError("Ollama returned malformed JSON response.") from exc
+
+
+class GeminiChatClient:
+    """Google Gemini client using the Agent Framework Gemini provider."""
+
+    def __init__(self, model: str = GEMINI_MODEL, api_key: str = GOOGLE_API_KEY):
+        from agent_framework_gemini import GeminiChatClient as FrameworkGeminiChatClient
+
+        self.client = FrameworkGeminiChatClient(model=model, api_key=api_key)
+
+    async def chat(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        temperature: float = 0.2,
+    ) -> dict[str, Any]:
+        # The coordinator expects OpenAI-style tool calls. Agent Framework's
+        # Gemini adapter exposes normalized messages and function calls.
+        from agent_framework import ChatMessage
+
+        chat_messages = [ChatMessage(role=msg["role"], text=msg.get("content", "")) for msg in messages]
+        result = await self.client.get_response(chat_messages, tools=tools, temperature=temperature)
+        text = getattr(result, "text", "") or ""
+        tool_calls = []
+        for call in getattr(result, " function_calls", None) or getattr(result, "function_calls", None) or []:
+            tool_calls.append({
+                "id": getattr(call, "id", ""),
+                "type": "function",
+                "function": {
+                    "name": getattr(call, "name", ""),
+                    "arguments": getattr(call, "arguments", {}) or {},
+                },
+            })
+        return {"role": "assistant", "content": text, "tool_calls": tool_calls}
+
+
+def create_chat_client():
+    return GeminiChatClient() if LLM_CLOUD else OllamaChatClient()
 
 
 class FakeChatClient:
