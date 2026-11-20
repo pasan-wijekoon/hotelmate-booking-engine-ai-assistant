@@ -78,7 +78,9 @@ INDEX_DEFINITIONS: dict[str, list[IndexModel]] = {
         IndexModel(
             [("hotel_id", ASCENDING), ("booking_flow.idempotency_key", ASCENDING)],
             unique=True,
-            sparse=True,   # only indexes documents that have an idempotency_key
+            partialFilterExpression={
+                "booking_flow.idempotency_key": {"$type": "string", "$gt": ""}
+            },
             name="idx_agent_states_hotel_idempotency_unique",
         ),
         IndexModel(
