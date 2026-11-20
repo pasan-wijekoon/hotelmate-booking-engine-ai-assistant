@@ -11,17 +11,19 @@ from backend.service.transcript_service import (
 client = TestClient(app)
 
 def test_mask_sensitive_info():
-    raw = "My card is 4111 2222 3333 4444 and cvv: 123"
+    # Use a Luhn-valid Visa test card number: 4532015112830366
+    raw = "My card is 4532 0151 1283 0366 and cvv: 123"
     masked = mask_sensitive_info(raw)
-    assert "4111" not in masked
-    assert "4444" in masked
+    assert "4532" not in masked
+    assert "0366" in masked   # last 4 digits visible
     assert "cvv: ***" in masked
 
 def test_saved_transcript_structure():
+    # Use a Luhn-valid Visa test card: 4532015112830366
     payload = {
         "messages": [
             {"role": "user", "text": "Can I book a double room?", "t": 1731234000000},
-            {"role": "assistant", "text": "Sure, a deluxe double room is available. Card: 4111 2222 3333 4444, CVV: 123.", "t": 1731234005000}
+            {"role": "assistant", "text": "Sure, a deluxe double room is available. Card: 4532 0151 1283 0366, CVV: 123.", "t": 1731234005000}
         ],
         "session_title": "Test Booking Session",
         "hotel_name": "Sunset Resort"
@@ -39,7 +41,7 @@ def test_saved_transcript_structure():
     hotel_name = HOTEL_NAME or "Sunset Resort"
     assert f"{hotel_name} - Chat Transcript" in view_resp.text
     assert "Can I book a double room?" in view_resp.text
-    assert "4111" not in view_resp.text
+    assert "4532" not in view_resp.text  # Luhn-valid card masked
     assert "cvv: ***" in view_resp.text.lower()
     assert f"Thank you for contacting {hotel_name}." in view_resp.text
 
@@ -55,6 +57,7 @@ def test_saved_transcript_structure():
     assert export_resp.status_code == 404
 
 def test_email_transcript_endpoint():
+    # Use a Luhn-valid Visa test card: 4532015112830366
     transcript_text = (
         "========================================\n"
         "Sunset Resort - Chat Transcript\n"
@@ -63,7 +66,7 @@ def test_email_transcript_endpoint():
         "========================================\n\n"
         "[2024-11-10 15:40:00] Guest:\nHello, do you accept late checkout?\n\n"
         "[2024-11-10 15:40:05] Sunset Resort Assistant:\n"
-        "Card: 4111 2222 3333 4444, CVV: 123.\n\n"
+        "Card: 4532 0151 1283 0366, CVV: 123.\n\n"
         "----------------------------------------\n"
         "Thank you for contacting Sunset Resort.\n"
         "For privacy or booking inquiries, please contact Sunset Resort support.\n"
@@ -89,7 +92,7 @@ def test_email_transcript_endpoint():
     assert data["email_result"]["attachment_url"] == data["download_url"]
     saved = client.get(f"/api/transcript/{data['transcript_id']}")
     assert saved.status_code == 200
-    assert "4111" not in saved.text
+    assert "4532" not in saved.text  # Luhn-valid card number masked
     assert "CVV: ***" in saved.text
     assert "[2024-11-10 15:40:00] Guest:" in saved.text
     assert "Sunset Resort - Chat Transcript" in saved.text
