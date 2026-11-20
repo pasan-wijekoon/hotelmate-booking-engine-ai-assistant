@@ -8,21 +8,26 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from backend.db.database import db_manager
-from backend.tools.specialized_agents.runtime import load_approved_tools
+
 from backend.tools.default_agent_tools.common import (
     SessionContext,
     ToolDefinition,
     validate_description,
 )
-from backend.tools.default_agent_tools import (
-    availability_check_agent_tools,
-    ratePlan_Selection_agent_tools,
-    mealplan_selection_agent_tools,
-    upselling_agent_tools,
-    booking_agent_tools,
-    payment_agent_tools,
-    hotel_information_tools,
-)
+from backend.tools.default_agent_tools import availability_check_agent_tools
+from backend.tools.default_agent_tools import ratePlan_Selection_agent_tools
+from backend.tools.default_agent_tools import mealplan_selection_agent_tools
+from backend.tools.default_agent_tools import Upselling_agent_tools
+from backend.tools.default_agent_tools import booking_agent_tools
+from backend.tools.default_agent_tools import payment_agent_tools
+from backend.tools.default_agent_tools import hotel_information_tools
+
+
+def load_approved_tools(doc: dict[str, Any]) -> list[ToolDefinition]:
+    """Lazily loads specialized tool support only for live specialized agents."""
+    from backend.tools.specialized_agents.runtime import load_approved_tools as runtime_loader
+
+    return runtime_loader(doc)
 
 
 @dataclass
@@ -42,7 +47,7 @@ def get_default_agent_catalog(ctx: SessionContext) -> dict[str, AgentDescriptor]
     avail_tools = availability_check_agent_tools.build_tools(ctx)
     rate_tools = ratePlan_Selection_agent_tools.build_tools(ctx)
     meal_tools = mealplan_selection_agent_tools.build_tools(ctx)
-    upsell_tools = upselling_agent_tools.build_tools(ctx)
+    upsell_tools = Upselling_agent_tools.build_tools(ctx)
     booking_tools = booking_agent_tools.build_tools(ctx)
     payment_tools = payment_agent_tools.build_tools(ctx)
     hotel_info_tools = hotel_information_tools.build_tools(ctx)
