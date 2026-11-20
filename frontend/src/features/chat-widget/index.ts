@@ -15,5 +15,4 @@ export { useAudio } from './hooks/useAudio';
 export * from './types/chat';
 export * from './utils/formatters';
 export * from './service/chatStorage';
-export * from './service/mockChatService';
 export * from './service/transcriptApiService';
