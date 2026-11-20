@@ -67,6 +67,20 @@ def test_upsert_session_endpoint(mock_db):
     mock_collection.update_one.assert_awaited_once()
 
 
+def test_upsert_session_endpoint_creates_missing_session(mock_db):
+    _, mock_collection = mock_db
+    mock_collection.find_one.return_value = None
+
+    response = client.put(
+        "/api/chat-sessions/session-race",
+        json={"hotel_id": 1, "messages": []},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["success"] is True
+    mock_collection.update_one.assert_awaited_once()
+
+
 def test_append_message_endpoint(mock_db):
     _, mock_collection = mock_db
 

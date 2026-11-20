@@ -148,3 +148,16 @@ def test_index_definitions_structure():
     # Ensure users and hotel_policy_index are not present as per requirements
     assert "users" not in INDEX_DEFINITIONS
     assert "hotel_policy_index" not in INDEX_DEFINITIONS
+
+
+def test_agent_state_idempotency_index_uses_partial_filter():
+    index = next(
+        index
+        for index in INDEX_DEFINITIONS["agent_states"]
+        if index.document["name"] == "idx_agent_states_hotel_idempotency_unique"
+    )
+
+    assert index.document["partialFilterExpression"] == {
+        "booking_flow.idempotency_key": {"$type": "string", "$gt": ""}
+    }
+    assert "sparse" not in index.document
