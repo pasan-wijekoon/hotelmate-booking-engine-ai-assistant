@@ -148,12 +148,12 @@ class SessionManager:
             "PATH": os.environ.get("PATH", ""),
             "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
             "PYTHONPATH": os.environ.get("PYTHONPATH", "src"),
-            "OPENROUTER_API_KEY": os.environ.get("OPENROUTER_API_KEY", ""),
             "HotelMate_PMS_BASE_URL": os.environ.get("HotelMate_PMS_BASE_URL", ""),
             "HotelMate_PMS_ACCESS_TOKEN": os.environ.get("HotelMate_PMS_ACCESS_TOKEN", ""),
             "MONGODB_URL": os.environ.get("MONGODB_URL", ""),
             "MONGODB_DB_NAME": os.environ.get("MONGODB_DB_NAME", ""),
             "OLLAMA_BASE_URL": os.environ.get("OLLAMA_BASE_URL", ""),
+            "OLLAMA_CHAT_MODEL": os.environ.get("OLLAMA_CHAT_MODEL", ""),
             "OLLAMA_EMBEDDING_MODEL": os.environ.get("OLLAMA_EMBEDDING_MODEL", ""),
         }
 

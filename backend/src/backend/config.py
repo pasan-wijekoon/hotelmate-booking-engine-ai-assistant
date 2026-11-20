@@ -44,10 +44,8 @@ SPECIALIZED_AGENT_TOOLS_DIR: Path = Path(
 OLLAMA_BASE_URL: str = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
 OLLAMA_EMBEDDING_MODEL: str = os.getenv("OLLAMA_EMBEDDING_MODEL", "nomic-embed-text").strip()
 
-# OpenRouter / LLM Configuration
-OPENROUTER_API_KEY: str = (os.getenv("OPENROUTER_API_KEY") or "").strip()
-OPENROUTER_MODEL: str = os.getenv("OPENROUTER_MODEL", "google/gemma-4-26b-a4b-it").strip()
-OPENROUTER_BASE_URL: str = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
+# Ollama chat generation
+OLLAMA_CHAT_MODEL: str = os.getenv("OLLAMA_CHAT_MODEL", "mistral").strip()
 
 # AI Runtime & Governance Settings
 MAX_CHAT_PROCESSES: int = int(os.getenv("MAX_CHAT_PROCESSES", "50"))
