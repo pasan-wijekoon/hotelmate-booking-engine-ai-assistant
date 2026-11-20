@@ -45,6 +45,12 @@ async def chat_stream_endpoint(payload: StreamChatRequest, request: Request) -> 
         )
     except SessionCapacityError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except (NotImplementedError, OSError) as exc:
+        logger.exception("Unable to start chat worker for session %s", payload.session_id)
+        raise HTTPException(
+            status_code=503,
+            detail="Chat worker is temporarily unavailable. Please try again.",
+        ) from exc
 
     async def sse_event_generator() -> AsyncGenerator[str, None]:
         # Lock per session so turns are serialized

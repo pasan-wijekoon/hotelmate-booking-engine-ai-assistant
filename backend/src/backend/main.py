@@ -4,6 +4,7 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from backend.runtime import configure_asyncio_for_subprocesses
 from backend.config import ALLOWED_ORIGINS, HOST, PORT
 from backend.db.database import connect_to_mongo, close_mongo_connection, db_manager
 from backend.db.indexes import create_indexes
@@ -21,6 +22,8 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 )
 logger = logging.getLogger(__name__)
+
+configure_asyncio_for_subprocesses()
 
 
 @asynccontextmanager
