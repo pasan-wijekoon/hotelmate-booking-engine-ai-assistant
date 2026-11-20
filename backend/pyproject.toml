@@ -24,6 +24,7 @@ dependencies = [
     "pypdf>=5.0.0",
     "python-docx>=1.1.0",
     "agent-framework>=1.26.0",
+    "agent-framework-gemini>=1.0.0b261112",
 ]
 
 [project.scripts]

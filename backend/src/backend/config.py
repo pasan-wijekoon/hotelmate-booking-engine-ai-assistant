@@ -47,6 +47,17 @@ OLLAMA_EMBEDDING_MODEL: str = os.getenv("OLLAMA_EMBEDDING_MODEL", "nomic-embed-t
 # Ollama chat generation
 OLLAMA_CHAT_MODEL: str = os.getenv("OLLAMA_CHAT_MODEL", "mistral").strip()
 
+# Select exactly one chat provider. Embeddings continue to use Ollama.
+LLM_LOCAL: bool = os.getenv("LLM_LOCAL", "true").strip().lower() in {"1", "true", "yes", "on"}
+LLM_CLOUD: bool = os.getenv("LLM_CLOUD", "false").strip().lower() in {"1", "true", "yes", "on"}
+GOOGLE_API_KEY: str = os.getenv("GOOGLE_API_KEY", "").strip()
+GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.7-flash").strip()
+
+if LLM_LOCAL == LLM_CLOUD:
+    raise ValueError("Set exactly one of LLM_LOCAL=true or LLM_CLOUD=true.")
+if LLM_CLOUD and not GOOGLE_API_KEY:
+    raise ValueError("GOOGLE_API_KEY is required when LLM_CLOUD=true.")
+
 # AI Runtime & Governance Settings
 MAX_CHAT_PROCESSES: int = int(os.getenv("MAX_CHAT_PROCESSES", "50"))
 CHAT_PROCESS_IDLE_TIMEOUT_SECONDS: int = int(os.getenv("CHAT_PROCESS_IDLE_TIMEOUT_SECONDS", "900"))  # 15 minutes
