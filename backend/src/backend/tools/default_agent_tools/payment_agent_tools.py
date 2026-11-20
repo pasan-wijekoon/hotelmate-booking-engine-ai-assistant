@@ -227,23 +227,87 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
     async def create_payment_link(
         booking_summary: dict[str, Any],
         confirmation_token: str,
-        order_id: str,
+        order_id: str | None = None,
         redirect_url: str = "https://hotelmate.app/booking/complete",
         customer_info: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Creates a PayPlus payment session URL for the booking."""
-        summary = dict(booking_summary)
-        summary["hotel_id"] = hotel_id
-        res = await create_payplus_session(
-            booking_summary=summary,
-            confirmation_token=confirmation_token,
-            order_id=order_id,
-            redirect_url=redirect_url,
-            customer_info=customer_info,
-        )
-        if res.get("success"):
-            return success_envelope(data=res)
-        return error_envelope("payment_link_failed", res.get("error", "Error"), meta=res)
+        """
+        Creates a PayPlus payment session URL for the booking.
+        Validates that a tentative booking exists and initiates background confirmation tracking.
+        """
+        from backend.coordinator.state_service import default_state_service
+        try:
+            doc = await default_state_service.get_or_create(hotel_id, ctx.session_id)
+            flow = doc.get("booking_flow") or {}
+            shared = doc.get("shared") or {}
+
+            # Precondition: must have a tentative booking
+            if flow.get("step") != "tentative_booked":
+                return error_envelope(
+                    "precondition_failed",
+                    f"Payment link requires a tentative booking. Current booking flow step: '{flow.get('step')}'.",
+                )
+
+            actual_order_id = order_id or flow.get("pms_reservation_no") or flow.get("pms_reservation_id")
+            if not actual_order_id:
+                return error_envelope("validation_error", "Missing reservation order_id for payment link.")
+
+            customer = customer_info
+            if not customer and (shared.get("guest_name") or shared.get("guest_email")):
+                name_parts = (shared.get("guest_name") or "Guest").split(" ", 1)
+                customer = {
+                    "firstname": name_parts[0],
+                    "lastname": name_parts[1] if len(name_parts) > 1 else "",
+                    "email": shared.get("guest_email") or "",
+                    "phoneNumber": shared.get("guest_phone") or "",
+                }
+
+            from backend.service.payplus_payment_service import default_payplus_service
+            amount = booking_summary.get("total_amount")
+            currency = booking_summary.get("currency_code", "USD")
+
+            payment_url = await default_payplus_service.create_payment_session(
+                hotel_id=hotel_id,
+                order_id=str(actual_order_id),
+                amount=amount,
+                currency=currency,
+                redirect_url=redirect_url,
+                customer_info=customer,
+            )
+
+            # Update booking flow to reflect payment pending
+            await default_state_service.update_booking_flow(
+                hotel_id=hotel_id,
+                session_id=ctx.session_id,
+                expected_version=doc.get("version", 1),
+                updates={
+                    "payment_status": "pending",
+                },
+                writer_name="payment",
+            )
+
+            # Spawn background payment tracking
+            import asyncio
+            from backend.service.payment_polling_service import default_payment_polling_service
+            idempotency_key = flow.get("idempotency_key") or ""
+            asyncio.create_task(
+                default_payment_polling_service.poll_and_confirm(
+                    hotel_id=hotel_id,
+                    session_id=ctx.session_id,
+                    order_id=str(actual_order_id),
+                    idempotency_key=idempotency_key,
+                )
+            )
+
+            return success_envelope(data={
+                "payment_url": payment_url,
+                "order_id": str(actual_order_id),
+                "amount": str(amount),
+                "currency": str(currency).upper(),
+                "status": "pending",
+            })
+        except Exception as exc:
+            return error_envelope("payment_link_failed", str(exc))
 
     return [
         ToolDefinition(
