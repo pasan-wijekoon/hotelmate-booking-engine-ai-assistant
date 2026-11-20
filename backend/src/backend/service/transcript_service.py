@@ -1,10 +1,10 @@
-import re
 import uuid
 from datetime import datetime, timezone
 from typing import List, Optional
 from pydantic import BaseModel
 
 from backend.config import DATA_DIR, PUBLIC_SERVER_URL, HOTEL_NAME
+from backend.governance.masking import mask_all_sensitive, mask_card_numbers, mask_cvv
 
 class MessageItem(BaseModel):
     role: str
@@ -26,18 +26,7 @@ class TranscriptResponse(BaseModel):
 
 def mask_sensitive_info(text: str) -> str:
     """Mask payment card numbers, CVV, and sensitive credentials per FR-143."""
-    # Mask card numbers (13-19 digits, possibly separated by spaces or dashes)
-    card_pattern = r'\b(?:\d[ -]*?){13,19}\b'
-    def replace_card(match):
-        digits = re.sub(r'\D', '', match.group(0))
-        if 13 <= len(digits) <= 19:
-            return f"**** **** **** {digits[-4:]}"
-        return match.group(0)
-    
-    masked = re.sub(card_pattern, replace_card, text)
-    # Mask cvv/cvc patterns
-    masked = re.sub(r'(?i)\b(cvv|cvc|security\s*code)[:=\s]+(\d{3,4})\b', r'\1: ***', masked)
-    return masked
+    return mask_all_sensitive(text)
 
 def format_timestamp(epoch_ms: Optional[int]) -> str:
     if epoch_ms:

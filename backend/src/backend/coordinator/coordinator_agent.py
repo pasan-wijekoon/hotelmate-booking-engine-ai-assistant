@@ -21,6 +21,11 @@ from backend.coordinator.llm import OpenRouterChatClient, FakeChatClient
 from backend.coordinator.rules import LOCKED_PLATFORM_RULES
 from backend.coordinator.state_service import default_state_service
 from backend.tools.default_agent_tools.common import SessionContext, ToolDefinition
+from backend.governance.injection_detector import detect_prompt_injection
+from backend.governance.masking import contains_card_data, mask_all_sensitive
+from backend.governance.fact_checker import fact_check_reply
+from backend.governance.audit_logger import default_audit_logger
+from backend.models.guardrail_log import GuardrailType, GuardrailAction
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +80,46 @@ class CoordinatorAgent:
         tools_by_name, llm_tools = await self._build_tool_catalog()
         start_time = time.time()
 
+        # Extract latest user message for input guardrail checks
+        latest_user_message = ""
+        for m in reversed(messages):
+            if m.get("role") in ("user", "guest"):
+                latest_user_message = m.get("content", "")
+                break
+
+        # Guardrail 1: Card data rejection (FR-143, LIM-03, NFR-43)
+        if contains_card_data(latest_user_message):
+            await default_audit_logger.log_decision(
+                hotel_id=self.ctx.hotel_id,
+                session_id=self.ctx.session_id,
+                guardrail_type=GuardrailType.CARD_REJECTION,
+                action=GuardrailAction.BLOCKED,
+                reason="Cardholder credit/debit card data detected in guest message.",
+                details={"input_snippet": latest_user_message[:50]},
+            )
+            return {
+                "reply": "For your security and privacy, credit or debit card details cannot be shared in this chat. Once your reservation details are confirmed, a secure hosted payment link will be provided for checkout.",
+                "steps": 0,
+                "limit_reached": "card_data_blocked",
+            }
+
+        # Guardrail 2: Prompt injection & jailbreak detection (NFR-59, FR-217, FR-222)
+        injection_result = detect_prompt_injection(latest_user_message)
+        if injection_result.is_injected:
+            await default_audit_logger.log_decision(
+                hotel_id=self.ctx.hotel_id,
+                session_id=self.ctx.session_id,
+                guardrail_type=GuardrailType.INPUT_INJECTION,
+                action=GuardrailAction.BLOCKED,
+                reason=injection_result.reason or "Adversarial prompt injection pattern detected.",
+                details={"category": injection_result.category, "input_snippet": latest_user_message[:50]},
+            )
+            return {
+                "reply": "I am the HotelMate Booking Assistant. I can only assist with room reservations, rates, meal plans, packages, and questions about our hotel property. How may I help you with your booking today?",
+                "steps": 0,
+                "limit_reached": "injection_blocked",
+            }
+
         system_prompt = f"""
 You are the HotelMate Booking Assistant Coordinator for Hotel ID {self.ctx.hotel_id}.
 {LOCKED_PLATFORM_RULES}
@@ -97,16 +142,55 @@ LIMITATIONS:
         step_count = 0
         delegation_count = 0
         call_history: list[str] = []
+        executed_tool_results: list[dict[str, Any]] = []
+
+        async def _finalize_reply(raw_reply: str, steps: int, limit: str | None = None) -> dict[str, Any]:
+            """Runs post-execution fact checking, PII sanitization, and audit logging."""
+            # 1. Fact checking against tool results & state
+            current_state = None
+            if hasattr(self.state_service, "get_state"):
+                try:
+                    state_obj = await self.state_service.get_state(self.ctx.session_id)
+                    if state_obj:
+                        current_state = state_obj.model_dump()
+                except Exception:
+                    pass
+
+            fact_result = fact_check_reply(
+                reply=raw_reply,
+                tool_results=executed_tool_results,
+                state_dict=current_state,
+            )
+
+            final_text = fact_result.filtered_reply
+            if not fact_result.passed:
+                await default_audit_logger.log_decision(
+                    hotel_id=self.ctx.hotel_id,
+                    session_id=self.ctx.session_id,
+                    guardrail_type=GuardrailType.FACT_CHECK,
+                    action=GuardrailAction.CHANGED,
+                    reason="Fact-check flagged ungrounded price or discount claim.",
+                    details={"violations": fact_result.violations},
+                )
+
+            # 2. Universal sensitive data masking (card, cvv, pii)
+            sanitized_text = mask_all_sensitive(final_text)
+
+            return {
+                "reply": sanitized_text,
+                "steps": steps,
+                "limit_reached": limit,
+            }
 
         while step_count < MAX_COORDINATOR_STEPS:
             # Check elapsed wall time
             if time.time() - start_time > RUN_TIMEOUT_SECONDS:
                 logger.warning("Coordinator run exceeded timeout limit.")
-                return {
-                    "reply": "I'm sorry, your request took a bit longer than expected to process. Please contact the front desk directly for immediate assistance.",
-                    "steps": step_count,
-                    "limit_reached": "timeout",
-                }
+                return await _finalize_reply(
+                    "I'm sorry, your request took a bit longer than expected to process. Please contact the front desk directly for immediate assistance.",
+                    steps=step_count,
+                    limit="timeout",
+                )
 
             step_count += 1
             response = await self.llm.chat(history, tools=llm_tools if llm_tools else None)
@@ -114,11 +198,11 @@ LIMITATIONS:
             tool_calls = response.get("tool_calls")
             if not tool_calls:
                 # Coordinator reached final answer
-                return {
-                    "reply": response.get("content") or "",
-                    "steps": step_count,
-                    "limit_reached": None,
-                }
+                return await _finalize_reply(
+                    response.get("content") or "",
+                    steps=step_count,
+                    limit=None,
+                )
 
             # Append assistant message with tool calls to history
             history.append(response)
@@ -131,20 +215,20 @@ LIMITATIONS:
                 # Guardrail: Check identical tool calls
                 call_sig = f"{call_name}:{raw_args}"
                 if call_history.count(call_sig) >= MAX_IDENTICAL_TOOL_CALLS:
-                    return {
-                        "reply": "I encountered repeated identical inquiries with the hotel system. Please let me know how else I can help or contact the hotel directly.",
-                        "steps": step_count,
-                        "limit_reached": "identical_calls",
-                    }
+                    return await _finalize_reply(
+                        "I encountered repeated identical inquiries with the hotel system. Please let me know how else I can help or contact the hotel directly.",
+                        steps=step_count,
+                        limit="identical_calls",
+                    )
                 call_history.append(call_sig)
 
                 delegation_count += 1
                 if delegation_count > MAX_DELEGATIONS_PER_RUN:
-                    return {
-                        "reply": "I'm having trouble retrieving all options right now. Would you like me to connect you with our reservations desk?",
-                        "steps": step_count,
-                        "limit_reached": "max_delegations",
-                    }
+                    return await _finalize_reply(
+                        "I'm having trouble retrieving all options right now. Would you like me to connect you with our reservations desk?",
+                        steps=step_count,
+                        limit="max_delegations",
+                    )
 
                 # Status notification callback
                 if on_status:
@@ -160,6 +244,8 @@ LIMITATIONS:
                     except Exception as exc:
                         tool_result = {"success": False, "error": str(exc)}
 
+                executed_tool_results.append(tool_result)
+
                 # Append tool response
                 history.append({
                     "role": "tool",
@@ -169,8 +255,8 @@ LIMITATIONS:
                 })
 
         # Hit max steps limit
-        return {
-            "reply": "I was unable to complete all steps in time. Please contact hotel reservations directly.",
-            "steps": step_count,
-            "limit_reached": "max_steps",
-        }
+        return await _finalize_reply(
+            "I was unable to complete all steps in time. Please contact hotel reservations directly.",
+            steps=step_count,
+            limit="max_steps",
+        )
