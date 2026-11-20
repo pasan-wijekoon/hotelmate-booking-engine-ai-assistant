@@ -46,6 +46,26 @@ def test_stream_chat_endpoint_yields_sse(monkeypatch):
     assert "event: done" in text
 
 
+def test_stream_chat_endpoint_returns_503_when_worker_cannot_start(monkeypatch):
+    monkeypatch.setattr(
+        chat_stream_routes.default_session_manager,
+        "get_or_start",
+        AsyncMock(side_effect=NotImplementedError("subprocesses are unsupported")),
+    )
+
+    response = client.post(
+        "/api/chat/stream",
+        json={
+            "session_id": "sess_stream_worker_error",
+            "hotel_id": 1,
+            "message": "Are rooms free?",
+        },
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Chat worker is temporarily unavailable. Please try again."
+
+
 @pytest.mark.asyncio
 async def test_record_guest_name_tool_saves_to_db():
     """record_guest_name tool persists guest name via state service inside the session process."""
