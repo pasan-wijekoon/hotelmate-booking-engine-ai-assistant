@@ -2,7 +2,13 @@ from unittest.mock import AsyncMock, MagicMock
 import asyncio
 import pytest
 
-from backend.coordinator.session_manager import ActiveProcess, SessionManager, SessionCapacityError
+from backend.coordinator.session_manager import (
+    ActiveProcess,
+    SessionManager,
+    SessionCapacityError,
+    WorkerStartupError,
+)
+from backend.config import BASE_DIR
 
 
 @pytest.mark.asyncio
@@ -41,6 +47,9 @@ async def test_session_manager_process_spawning_and_isolation(monkeypatch):
     assert active.proc.pid == 9999
     assert active.session_id == "sess_1"
     assert sm.processes["sess_1"] is active
+    subprocess_kwargs = asyncio.create_subprocess_exec.call_args.kwargs
+    assert subprocess_kwargs["cwd"] == str(BASE_DIR)
+    assert "USERPROFILE" in subprocess_kwargs["env"]
 
     # Send a run command
     await active.send_command({"type": "run", "messages": [{"role": "user", "content": "hi"}]})
@@ -94,3 +103,23 @@ async def test_read_events_drains_output_after_worker_exit():
     events = [event async for event in active.read_events()]
 
     assert [event["type"] for event in events] == ["final", "done"]
+
+
+@pytest.mark.asyncio
+async def test_session_manager_reports_worker_exit_before_ready(monkeypatch):
+    sm = SessionManager()
+    mock_proc = MagicMock()
+    mock_proc.pid = 1001
+    mock_proc.returncode = 1
+    mock_proc.stdin = None
+    mock_proc.stdout.readline = AsyncMock(return_value=b"")
+    mock_proc.stderr.read = AsyncMock(return_value=b"ImportError: broken worker")
+    mock_proc.wait = AsyncMock(return_value=1)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=mock_proc))
+    monkeypatch.setattr("backend.db.database.db_manager.db", None)
+
+    with pytest.raises(WorkerStartupError, match="exited before ready"):
+        await sm.get_or_start(hotel_id=1, session_id="failed-session")
+
+    assert "failed-session" not in sm.processes

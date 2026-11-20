@@ -27,3 +27,13 @@ def test_configure_asyncio_for_subprocesses_does_not_change_non_windows_policy()
         runtime.configure_asyncio_for_subprocesses()
 
     set_policy.assert_not_called()
+
+
+def test_should_enable_reload_disables_windows_reload():
+    with patch.object(runtime.sys, "platform", "win32"):
+        assert runtime.should_enable_reload() is False
+
+
+def test_should_enable_reload_allows_non_windows_reload():
+    with patch.object(runtime.sys, "platform", "linux"):
+        assert runtime.should_enable_reload() is True
