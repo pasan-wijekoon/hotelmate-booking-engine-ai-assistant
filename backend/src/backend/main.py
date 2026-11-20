@@ -4,7 +4,7 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.runtime import configure_asyncio_for_subprocesses
+from backend.runtime import configure_asyncio_for_subprocesses, should_enable_reload
 from backend.config import ALLOWED_ORIGINS, HOST, PORT
 from backend.db.database import connect_to_mongo, close_mongo_connection, db_manager
 from backend.db.indexes import create_indexes
@@ -67,7 +67,10 @@ app.include_router(agent_routes)
 
 def main() -> None:
     logger.info(f"Starting HotelMate AI Backend on {HOST}:{PORT}")
-    uvicorn.run("backend.main:app", host=HOST, port=PORT, reload=True)
+    reload_enabled = should_enable_reload()
+    if not reload_enabled:
+        logger.info("Automatic reload is disabled on Windows to preserve subprocess support.")
+    uvicorn.run("backend.main:app", host=HOST, port=PORT, reload=reload_enabled)
 
 if __name__ == "__main__":
     main()

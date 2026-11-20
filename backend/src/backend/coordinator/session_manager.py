@@ -14,6 +14,7 @@ import socket
 import sys
 
 from backend.config import (
+    BASE_DIR,
     CHAT_PROCESS_IDLE_TIMEOUT_SECONDS,
     MAX_CHAT_PROCESSES,
 )
@@ -24,6 +25,10 @@ logger = logging.getLogger(__name__)
 
 
 class SessionCapacityError(RuntimeError):
+    pass
+
+
+class WorkerStartupError(RuntimeError):
     pass
 
 
@@ -147,7 +152,11 @@ class SessionManager:
         clean_env = {
             "PATH": os.environ.get("PATH", ""),
             "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
-            "PYTHONPATH": os.environ.get("PYTHONPATH", "src"),
+            "SYSTEMDRIVE": os.environ.get("SYSTEMDRIVE", ""),
+            "HOMEDRIVE": os.environ.get("HOMEDRIVE", ""),
+            "HOMEPATH": os.environ.get("HOMEPATH", ""),
+            "USERPROFILE": os.environ.get("USERPROFILE", ""),
+            "PYTHONPATH": os.environ.get("PYTHONPATH") or str(BASE_DIR / "src"),
             "HotelMate_PMS_BASE_URL": os.environ.get("HotelMate_PMS_BASE_URL", ""),
             "HotelMate_PMS_ACCESS_TOKEN": os.environ.get("HotelMate_PMS_ACCESS_TOKEN", ""),
             "MONGODB_URL": os.environ.get("MONGODB_URL", ""),
@@ -157,13 +166,19 @@ class SessionManager:
             "OLLAMA_EMBEDDING_MODEL": os.environ.get("OLLAMA_EMBEDDING_MODEL", ""),
         }
 
-        proc = await asyncio.create_subprocess_exec(
-            *args,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            env=clean_env,
-        )
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *args,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=clean_env,
+                cwd=str(BASE_DIR),
+            )
+        except (OSError, NotImplementedError) as exc:
+            raise WorkerStartupError(
+                f"Unable to create chat worker for session {session_id}: {exc}"
+            ) from exc
 
         active = ActiveProcess(hotel_id=hotel_id, session_id=session_id, proc=proc)
         self.processes[session_id] = active
@@ -184,12 +199,62 @@ class SessionManager:
                 upsert=True,
             )
 
-        # Wait for worker "ready" signal
-        async for ev in active.read_events():
-            if ev.get("type") == "ready":
-                break
+        # Wait for worker "ready" signal, and surface early exits instead of
+        # leaving the request waiting on a dead subprocess.
+        try:
+            while True:
+                if proc.returncode is not None:
+                    stderr = await self._read_stderr(proc)
+                    raise WorkerStartupError(
+                        f"Chat worker exited before ready (code {proc.returncode})."
+                        + (f" stderr: {stderr}" if stderr else "")
+                    )
+
+                try:
+                    line_bytes = await asyncio.wait_for(
+                        proc.stdout.readline(),
+                        timeout=10.0,
+                    )
+                except asyncio.TimeoutError as exc:
+                    raise WorkerStartupError(
+                        "Chat worker did not become ready within 10 seconds."
+                    ) from exc
+
+                if not line_bytes:
+                    await proc.wait()
+                    stderr = await self._read_stderr(proc)
+                    raise WorkerStartupError(
+                        f"Chat worker closed its output before ready (code {proc.returncode})."
+                        + (f" stderr: {stderr}" if stderr else "")
+                    )
+
+                try:
+                    event = json.loads(line_bytes.decode("utf-8").strip())
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    continue
+
+                if event.get("type") == "ready":
+                    break
+                if event.get("type") == "error":
+                    raise WorkerStartupError(
+                        f"Chat worker failed during startup: {event.get('message', 'unknown error')}"
+                    )
+        except WorkerStartupError:
+            self.processes.pop(session_id, None)
+            await active.terminate()
+            raise
 
         return active
+
+    @staticmethod
+    async def _read_stderr(proc: asyncio.subprocess.Process) -> str:
+        if proc.stderr is None:
+            return ""
+        try:
+            data = await asyncio.wait_for(proc.stderr.read(), timeout=1.0)
+        except (asyncio.TimeoutError, OSError):
+            return ""
+        return data.decode("utf-8", errors="replace").strip()
 
     async def stop_session(self, session_id: str) -> None:
         act = self.processes.pop(session_id, None)

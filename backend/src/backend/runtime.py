@@ -5,6 +5,11 @@ import asyncio
 import sys
 
 
+def should_enable_reload() -> bool:
+    """Disable Uvicorn reload on Windows because it selects a selector loop."""
+    return sys.platform != "win32"
+
+
 def configure_asyncio_for_subprocesses() -> None:
     """Use a Windows event loop policy that supports asyncio subprocesses."""
     if sys.platform != "win32":

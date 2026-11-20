@@ -15,7 +15,11 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from backend.coordinator.session_manager import default_session_manager, SessionCapacityError
+from backend.coordinator.session_manager import (
+    default_session_manager,
+    SessionCapacityError,
+    WorkerStartupError,
+)
 from backend.db.database import db_manager
 from backend.models.chat_session import ChatMessage, MessageRole
 
@@ -45,7 +49,7 @@ async def chat_stream_endpoint(payload: StreamChatRequest, request: Request) -> 
         )
     except SessionCapacityError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except (NotImplementedError, OSError) as exc:
+    except (NotImplementedError, OSError, WorkerStartupError) as exc:
         logger.exception("Unable to start chat worker for session %s", payload.session_id)
         raise HTTPException(
             status_code=503,
