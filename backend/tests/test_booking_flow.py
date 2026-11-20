@@ -1,0 +1,174 @@
+import pytest
+from unittest.mock import AsyncMock, patch
+
+from backend.coordinator.state_service import StateService, default_state_service, FieldOwnershipError
+from backend.tools.default_agent_tools.common import SessionContext
+from backend.tools.default_agent_tools.booking_agent_tools import (
+    build_tools,
+    prepare_booking_summary,
+)
+
+
+@pytest.fixture
+def fake_mongo_collection():
+    collection = AsyncMock()
+    doc = {
+        "hotel_id": 42,
+        "session_id": "test-session-123",
+        "version": 1,
+        "shared": {
+            "guest_name": "Jane Doe",
+            "guest_email": "jane@example.com",
+            "guest_phone": "+94771234567",
+            "country": "LK",
+        },
+        "booking_flow": {
+            "step": "summary_shown",
+            "summary_hash": None,
+        },
+    }
+
+    import copy
+    async def find_one(query):
+        return copy.deepcopy(doc)
+
+    async def find_one_and_update(query, update, return_document=True):
+        if query.get("version") != doc.get("version"):
+            return None
+        doc["version"] += 1
+        for k, v in update.get("$set", {}).items():
+            if k.startswith("booking_flow."):
+                field = k.split(".", 1)[1]
+                doc["booking_flow"][field] = v
+            elif k.startswith("shared."):
+                field = k.split(".", 1)[1]
+                doc["shared"][field] = v
+            else:
+                doc[k] = v
+        return copy.deepcopy(doc)
+
+    collection.find_one = AsyncMock(side_effect=find_one)
+    collection.find_one_and_update = AsyncMock(side_effect=find_one_and_update)
+    collection.insert_one = AsyncMock()
+    return collection
+
+
+@pytest.mark.asyncio
+async def test_booking_state_machine_progression(fake_mongo_collection):
+    state_service = StateService(db_client={"agent_states": fake_mongo_collection})
+    
+    # 1. Update booking flow to summary_shown
+    updated = await state_service.update_booking_flow(
+        hotel_id=42,
+        session_id="test-session-123",
+        expected_version=1,
+        updates={"step": "summary_shown", "summary_hash": "token-xyz"},
+        writer_name="booking",
+    )
+    assert updated["booking_flow"]["step"] == "summary_shown"
+    assert updated["booking_flow"]["summary_hash"] == "token-xyz"
+    assert updated["version"] == 2
+
+    # 2. Update booking flow to confirmed
+    updated = await state_service.update_booking_flow(
+        hotel_id=42,
+        session_id="test-session-123",
+        expected_version=2,
+        updates={"step": "confirmed"},
+        writer_name="booking",
+    )
+    assert updated["booking_flow"]["step"] == "confirmed"
+    assert updated["version"] == 3
+
+    # 3. Update booking flow to rechecked
+    updated = await state_service.update_booking_flow(
+        hotel_id=42,
+        session_id="test-session-123",
+        expected_version=3,
+        updates={"step": "rechecked"},
+        writer_name="booking",
+    )
+    assert updated["booking_flow"]["step"] == "rechecked"
+    assert updated["version"] == 4
+
+    # 4. Update booking flow to tentative_booked
+    idempotency_key = StateService.calculate_idempotency_key(42, "test-session-123", "token-xyz")
+    updated = await state_service.update_booking_flow(
+        hotel_id=42,
+        session_id="test-session-123",
+        expected_version=4,
+        updates={
+            "step": "tentative_booked",
+            "idempotency_key": idempotency_key,
+            "pms_reservation_id": "RES-999",
+        },
+        writer_name="booking",
+    )
+    assert updated["booking_flow"]["step"] == "tentative_booked"
+    assert updated["booking_flow"]["idempotency_key"] == idempotency_key
+    assert updated["booking_flow"]["pms_reservation_id"] == "RES-999"
+
+
+@pytest.mark.asyncio
+async def test_booking_flow_forbidden_writer(fake_mongo_collection):
+    state_service = StateService(db_client={"agent_states": fake_mongo_collection})
+    with pytest.raises(FieldOwnershipError):
+        await state_service.update_booking_flow(
+            hotel_id=42,
+            session_id="test-session-123",
+            expected_version=1,
+            updates={"step": "booked"},
+            writer_name="rate_plan_selection",
+        )
+
+
+@pytest.mark.asyncio
+async def test_context_bound_booking_flow_execution(fake_mongo_collection, monkeypatch):
+    mock_pms = AsyncMock()
+    mock_pms.post_json = AsyncMock(return_value={"id": "RES-888", "status": "tentative"})
+    
+    ctx = SessionContext(hotel_id=42, session_id="test-session-123", pms=mock_pms)
+    tools = {t.name: t for t in build_tools(ctx)}
+
+    monkeypatch.setattr(
+        "backend.coordinator.state_service.default_state_service._db_client",
+        {"agent_states": fake_mongo_collection},
+    )
+
+    # Prepare summary
+    prep_res = await tools["prepare_booking_summary"].fn(
+        room_type_id=1,
+        rate_plan_id=2,
+        check_in="2026-12-01",
+        check_out="2026-12-03",
+        adults=2,
+        total_amount="300.00",
+    )
+    assert prep_res["success"] is True
+    token = prep_res["data"]["confirmation_token"]
+
+    # Confirm summary
+    confirm_res = await tools["confirm_booking_summary"].fn(confirmation_token=token)
+    assert confirm_res["success"] is True, f"Failed: {confirm_res}"
+    assert confirm_res["data"]["confirmed"] is True
+
+    # Recheck
+    with patch("backend.tools.default_agent_tools.booking_agent_tools.recheck_booking", AsyncMock(return_value={"success": True, "available": True})):
+        recheck_res = await tools["recheck_booking"].fn(
+            room_type_id=1,
+            rate_plan_id=2,
+            check_in="2026-12-01",
+            check_out="2026-12-03",
+            adults=2,
+        )
+        assert recheck_res["success"] is True
+
+    # Create tentative booking
+    tentative_res = await tools["create_tentative_booking"].fn(
+        summary=prep_res["data"],
+        confirmation_token=token,
+    )
+    assert tentative_res["success"] is True
+    assert tentative_res["data"]["status"] == "tentative"
+    assert tentative_res["data"]["reservation_id"] == "RES-888"
+    assert "idempotency_key" in tentative_res["data"]
