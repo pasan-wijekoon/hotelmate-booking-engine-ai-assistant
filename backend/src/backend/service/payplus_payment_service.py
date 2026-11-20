@@ -57,10 +57,14 @@ class PayPlusPaymentService:
 
         # Sanitize and strip sensitive credentials
         sensitive_keys = {
-            "secretKey", "apiKey", "password", "merchantKey", "hashKey", "privateKey",
-            "secret_key", "api_key", "terminal_password"
+            "secretkey", "apikey", "password", "merchantkey", "hashkey", "privatekey",
+            "secret_key", "api_key", "terminal_password",
         }
-        sanitized = {k: v for k, v in payplus.items() if k not in sensitive_keys}
+        sanitized = {
+            k: v
+            for k, v in payplus.items()
+            if str(k).casefold() not in sensitive_keys
+        }
         return sanitized
 
     async def create_payment_session(
@@ -92,7 +96,8 @@ class PayPlusPaymentService:
         }
         if customer_info:
             forbidden = {"card", "card_number", "cvv", "cvc", "pin", "security_code"}
-            if forbidden.intersection(customer_info):
+            normalized_keys = {str(key).casefold() for key in customer_info}
+            if forbidden.intersection(normalized_keys):
                 raise ValueError("Payment-card data must never be supplied to the Payment service.")
             allowed = ("firstname", "lastname", "email", "phoneNumber", "dialCode")
             payload["customerInfo"] = {
