@@ -50,6 +50,10 @@ async def test_session_manager_process_spawning_and_isolation(monkeypatch):
     subprocess_kwargs = asyncio.create_subprocess_exec.call_args.kwargs
     assert subprocess_kwargs["cwd"] == str(BASE_DIR)
     assert "USERPROFILE" in subprocess_kwargs["env"]
+    assert "LLM_LOCAL" in subprocess_kwargs["env"]
+    assert "LLM_CLOUD" in subprocess_kwargs["env"]
+    assert "GOOGLE_API_KEY" in subprocess_kwargs["env"]
+    assert "GEMINI_MODEL" in subprocess_kwargs["env"]
 
     # Send a run command
     await active.send_command({"type": "run", "messages": [{"role": "user", "content": "hi"}]})
