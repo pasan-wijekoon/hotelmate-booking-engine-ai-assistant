@@ -32,8 +32,6 @@ class PmsHttpError(PmsError):
     def __init__(self, status_code: int, detail: str = ""):
         self.status_code = status_code
         msg = f"HotelMate PMS request failed with HTTP {status_code}."
-        if detail:
-            msg += f" Details: {detail}"
         code = "not_found" if status_code == 404 else f"pms_http_{status_code}"
         super().__init__(msg, code=code)
 
