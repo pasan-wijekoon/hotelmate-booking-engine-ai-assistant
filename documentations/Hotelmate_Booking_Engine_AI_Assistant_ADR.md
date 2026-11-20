@@ -69,7 +69,7 @@ The log is a history. Decisions are not rewritten when they change. They are rep
 | ADR-024 | Three roles, with SuperAdmin approval for risky changes | Accepted, amended by ADR-030 | 6.4, 9.12 |
 | ADR-025 | Every run is bounded | Accepted, values proposed | 9.3, 9.9 |
 | ADR-026 | ChromaDB as the vector database | Accepted, open point 9 | 8, 9.8 |
-| ADR-027 | LLM through OpenRouter, model set by configuration | Accepted, open point 1 | 2, 9.1, 9.2 |
+| ADR-027 | Local LLM through Ollama, model set by configuration | Accepted, open point 1 | 2, 9.1, 9.2 |
 | ADR-028 | SSE stream: status events during the run, the checked reply at the end | Accepted | 6.1, 9.2 |
 | ADR-029 | Tentative booking first, then payment, confirmed by the system | Accepted, open point 26 | 6.1, 9.4, 9.11 |
 | ADR-030 | Sign-in delegated to the HotelMate PMS | Accepted, open point 27 | 2, 6.4, 9.12 |
@@ -243,11 +243,11 @@ The log is a history. Decisions are not rewritten when they change. They are rep
 - **Why:** The code already uses ChromaDB, so the index needs no migration. The fields of ADR-022 (`hotel_id`, `language`, `source_id`) work with it.
 - **Trade-off:** It is a separate store to run, secure and back up. Hotel isolation depends on the `hotel_id` and `language` filters on every search. A new embedding model means re-indexing.
 
-### ADR-027. LLM through OpenRouter, model set by configuration
+### ADR-027. Local LLM through Ollama, model set by configuration
 - **Status:** Accepted, open point 1. **Replaces:** ADR-017.
-- **Decision:** The agents call a reasoning-capable model through the OpenRouter API, with reasoning switched on. The model is chosen by a configured model ID and can be changed without a code change. The raw reasoning is never shown to the guest, stored or logged. Only the short written reason of each decision is recorded. If the LLM is unavailable the guest sees the contact message.
+- **Decision:** The agents call a locally hosted model through Ollama. The model is chosen by `OLLAMA_CHAT_MODEL`; the Ollama server is configured by `OLLAMA_BASE_URL`. The raw reasoning is never shown to the guest, stored or logged. Only the short written reason of each decision is recorded. If the LLM is unavailable the guest sees the contact message.
 - **Why:** The model's reasoning is used inside each step, and a delegation is a tool call, so the model must reason and call tools reliably. One API lets the model change by configuration, and no separate reasoning service is needed.
-- **Trade-off:** Reasoning adds time and tokens, and reasoning tokens are billed as output. Capacity and cost are not yet sized (DFD open point 11). The model ID is not chosen yet (DFD open point 1) and must pass the test set. Chat text leaves the platform through OpenRouter to the model provider, so the OpenRouter account must route only to providers that do not train on prompts (ADR-018).
+- **Trade-off:** Reasoning adds latency and local compute demand. The model must be installed on the Ollama server and sized for expected concurrency. Chat text remains within the configured Ollama deployment.
 
 ### ADR-028. SSE stream: status events during the run, the checked reply at the end
 - **Status:** Accepted. Confirmed by the project owner on 19 November 2026.

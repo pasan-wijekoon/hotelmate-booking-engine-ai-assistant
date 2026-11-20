@@ -53,7 +53,7 @@ The SRS says **what** the system must do. This document shows **how the system i
 | Shared state (v1.01, reworked in v1.03) | Agents share one **state** for the chat: the `agent_states` document. Its `shared` part holds what the guest has chosen so far (dates, guests, room type, meal plan, rate plan, guest name and email). Its `booking_flow` part holds the system's own record of the money and booking steps. Any agent may read the document. An agent changes `shared` only through the update state tool, one field at a time, and every write names the `version` it read, so two writers cannot overwrite each other. Only system tools and the background payment job change `booking_flow`, so the model can never mark a booking as paid or booked. The state is written when a change is approved, not at the end of the run. |
 | One reply writer | Only the Coordinator process writes the chat messages: the guest message when it arrives and the final answer after the reply check. Agents never write to the messages. |
 | Security and governance kept | Gate 1.0 checks every guest request. Governance 3.0 checks every delegation, tool call, state write, tool result, step and reply. |
-| Stack | Microsoft Agent Framework (a Coordinator agent, seven default agents and the hotel's specialized agents), an LLM reached through the OpenRouter API with a reasoning-capable model set by configuration (ADR-027), and the rest of the stack unchanged (MongoDB, ChromaDB vector database, Langfuse, Agent Governance Toolkit, PayPlus polling, Python). |
+| Stack | Microsoft Agent Framework (a Coordinator agent, seven default agents and the hotel's specialized agents), a local LLM served by Ollama with model set by configuration (ADR-027), and the rest of the stack unchanged (MongoDB, ChromaDB vector database, Langfuse, Agent Governance Toolkit, PayPlus polling, Python). |
 
 
 ---
@@ -923,7 +923,7 @@ Requirement IDs refer to SRS v1.03. FR-309 to FR-312 (the agent catalog and choo
 | Locked rules | Platform rules in every agent's instructions that an Owner cannot change. |
 | Booking flow | The `booking_flow` part of the shared state document: the system's record of the quote, confirmation, payment, idempotency key and booking ID. Written only by system tools and the background payment job. Not an agent's decision. |
 | Masking filter | A rule in the Coordinator process on every model call. It masks personal data in the prompt and drops raw model reasoning from the reply. |
-| OpenRouter | An API that gives access to many models from different providers. The agents call a reasoning model through it. The model is chosen by configuration (ADR-027). |
+| Ollama | Local model server used by the agents for chat generation and embeddings. Chat model is selected with `OLLAMA_CHAT_MODEL`; server URL uses `OLLAMA_BASE_URL` (ADR-027). |
 | SSE | Server-Sent Events. A one-way stream from the server to the browser over HTTPS. The chat API uses it to send status events and then the checked reply (ADR-028). |
 | Prompt | The text sent to the LLM. |
 | Prompt injection | A message or text that tries to make the AI break its rules. |
