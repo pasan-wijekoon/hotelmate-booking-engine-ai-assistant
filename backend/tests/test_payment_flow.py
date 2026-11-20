@@ -61,6 +61,7 @@ async def test_payplus_service_get_active_ipg_and_strip_secrets():
             "isIPGActive": True,
             "secretKey": "super-secret-key",
             "apiKey": "super-api-key",
+            "SecretKey": "case-variant-secret",
             "terminalId": "TERM-123",
         },
         {
@@ -75,6 +76,24 @@ async def test_payplus_service_get_active_ipg_and_strip_secrets():
     assert ipg["terminalId"] == "TERM-123"
     assert "secretKey" not in ipg
     assert "apiKey" not in ipg
+    assert "SecretKey" not in ipg
+
+
+@pytest.mark.asyncio
+async def test_payplus_service_rejects_case_variant_card_fields():
+    mock_pms = AsyncMock()
+    mock_pms.get_json = AsyncMock(return_value=[{"ipgName": "PayPlus", "isIPGActive": True}])
+    service = PayPlusPaymentService(pms_client=mock_pms)
+
+    with pytest.raises(ValueError, match="Payment-card data"):
+        await service.create_payment_session(
+            hotel_id=42,
+            order_id="RES-555",
+            amount="250.00",
+            currency="USD",
+            redirect_url="https://hotelmate.app/return",
+            customer_info={"Card_Number": "4111111111111111"},
+        )
 
 
 @pytest.mark.asyncio
