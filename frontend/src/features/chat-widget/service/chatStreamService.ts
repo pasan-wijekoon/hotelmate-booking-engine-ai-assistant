@@ -2,7 +2,7 @@
  * Service to connect frontend chat widget with the backend SSE stream /api/chat/stream
  */
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+const API_BASE_URL = import.meta.env.VITE_BACKEND_API_URL || 'http://localhost:5000';
 
 export interface SSEStreamCallbacks {
   onStatus?: (label: string) => void;
