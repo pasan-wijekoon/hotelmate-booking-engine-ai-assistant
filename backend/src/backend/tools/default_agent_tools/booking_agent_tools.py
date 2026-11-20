@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -370,8 +370,55 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
             special_requests=special_requests,
         )
         if res.get("success"):
-            return success_envelope(data=res.get("summary"))
+            summary_data = res.get("summary")
+            try:
+                from backend.coordinator.state_service import default_state_service
+                doc = await default_state_service.get_or_create(ctx.hotel_id, ctx.session_id)
+                await default_state_service.update_booking_flow(
+                    hotel_id=ctx.hotel_id,
+                    session_id=ctx.session_id,
+                    expected_version=doc.get("version", 1),
+                    updates={
+                        "step": "summary_shown",
+                        "summary_hash": summary_data.get("confirmation_token"),
+                        "quote_amount": summary_data.get("total_amount"),
+                    },
+                    writer_name="booking",
+                )
+            except Exception:
+                pass
+            return success_envelope(data=summary_data)
         return error_envelope("prepare_summary_failed", res.get("error", "Error"))
+
+    async def confirm_booking(
+        confirmation_token: str,
+    ) -> dict[str, Any]:
+        """Records explicit guest confirmation of the exact booking summary."""
+        if not isinstance(confirmation_token, str) or not confirmation_token.strip():
+            return error_envelope("validation_error", "confirmation_token is required.")
+        token = confirmation_token.strip()
+        try:
+            from backend.coordinator.state_service import default_state_service
+            doc = await default_state_service.get_or_create(ctx.hotel_id, ctx.session_id)
+            current_flow = doc.get("booking_flow") or {}
+            if current_flow.get("summary_hash") != token:
+                return error_envelope(
+                    "confirmation_mismatch",
+                    "The confirmation token does not match the active booking summary.",
+                )
+            await default_state_service.update_booking_flow(
+                hotel_id=ctx.hotel_id,
+                session_id=ctx.session_id,
+                expected_version=doc.get("version", 1),
+                updates={
+                    "step": "confirmed",
+                    "confirmed_at": datetime.now(timezone.utc),
+                },
+                writer_name="booking",
+            )
+            return success_envelope(data={"step": "confirmed", "confirmed": True})
+        except Exception as exc:
+            return error_envelope("state_error", str(exc))
 
     async def recheck(
         room_type_id: int,
@@ -396,8 +443,102 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
             currency_code=currency_code,
         )
         if res.get("success"):
+            try:
+                from backend.coordinator.state_service import default_state_service
+                doc = await default_state_service.get_or_create(ctx.hotel_id, ctx.session_id)
+                current_flow = doc.get("booking_flow") or {}
+                if current_flow.get("step") == "confirmed":
+                    await default_state_service.update_booking_flow(
+                        hotel_id=ctx.hotel_id,
+                        session_id=ctx.session_id,
+                        expected_version=doc.get("version", 1),
+                        updates={"step": "rechecked"},
+                        writer_name="booking",
+                    )
+            except Exception:
+                pass
             return success_envelope(data=res)
         return error_envelope("recheck_failed", res.get("error", "Unavailable"), meta=res)
+
+    async def create_tentative(
+        summary: dict[str, Any],
+        confirmation_token: str,
+    ) -> dict[str, Any]:
+        """
+        Creates a tentative booking in PMS after confirmation and recheck.
+        Inputs: summary (dict), confirmation_token (str).
+        Output: reservation details and tentative status.
+        """
+        if not isinstance(summary, dict) or not summary:
+            return error_envelope("validation_error", "summary is required.")
+        if not isinstance(confirmation_token, str) or confirmation_token != summary.get("confirmation_token"):
+            return error_envelope("validation_error", "Invalid or mismatched confirmation_token.")
+
+        from backend.coordinator.state_service import default_state_service
+        try:
+            doc = await default_state_service.get_or_create(ctx.hotel_id, ctx.session_id)
+            shared = doc.get("shared") or {}
+            flow = doc.get("booking_flow") or {}
+
+            # Check one booking per chat
+            if flow.get("step") in ("tentative_booked", "booked") and flow.get("pms_reservation_id"):
+                return success_envelope(data={
+                    "reservation_id": flow.get("pms_reservation_id"),
+                    "reservation_no": flow.get("pms_reservation_no"),
+                    "status": "tentative",
+                    "existing": True,
+                })
+
+            # Check state machine preconditions
+            if flow.get("step") not in ("confirmed", "rechecked"):
+                return error_envelope(
+                    "precondition_failed",
+                    f"Cannot create tentative booking in current step '{flow.get('step')}'. Recheck required.",
+                )
+
+            idempotency_key = default_state_service.calculate_idempotency_key(
+                ctx.hotel_id, ctx.session_id, confirmation_token
+            )
+
+            guest_details = {
+                "first_name": shared.get("guest_name") or "Guest",
+                "last_name": "",
+                "email": shared.get("guest_email") or "",
+                "phone": shared.get("guest_phone") or "",
+                "country": shared.get("country") or "",
+            }
+
+            feed_res = await create_tentative_booking_via_feed(ctx, summary, guest_details)
+            if not feed_res.get("success"):
+                return feed_res
+
+            feed_data = feed_res.get("data") or {}
+            reservation_id = str(feed_data.get("reservation_id") or "")
+            reservation_no = str(feed_data.get("reservation_no") or reservation_id)
+
+            # Update booking flow to tentative_booked
+            await default_state_service.update_booking_flow(
+                hotel_id=ctx.hotel_id,
+                session_id=ctx.session_id,
+                expected_version=doc.get("version", 1),
+                updates={
+                    "step": "tentative_booked",
+                    "idempotency_key": idempotency_key,
+                    "pms_reservation_id": reservation_id,
+                    "pms_reservation_no": reservation_no,
+                    "pms_booking_id": reservation_id,
+                },
+                writer_name="booking",
+            )
+
+            return success_envelope(data={
+                "reservation_id": reservation_id,
+                "reservation_no": reservation_no,
+                "status": "tentative",
+                "idempotency_key": idempotency_key,
+            })
+        except Exception as exc:
+            return error_envelope("booking_error", str(exc))
 
     # ------------------------------------------------------------------ #
     #  Guest contact recording tools — run inside the session process     #
@@ -486,6 +627,16 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
             fn=prepare_summary,
         ),
         ToolDefinition(
+            name="confirm_booking_summary",
+            description=(
+                "Records explicit guest confirmation of the exact booking summary. "
+                "Call this when the guest says yes or explicitly confirms the summary. "
+                "Inputs: confirmation_token (str). "
+                "Output: confirmation status and step updated to confirmed."
+            ),
+            fn=confirm_booking,
+        ),
+        ToolDefinition(
             name="recheck_booking",
             description=(
                 "Re-checks availability and rates immediately before tentative booking creation. "
@@ -493,6 +644,15 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
                 "Output: availability status and fresh rate calculation."
             ),
             fn=recheck,
+        ),
+        ToolDefinition(
+            name="create_tentative_booking",
+            description=(
+                "Creates a tentative reservation in the PMS after guest confirmation and recheck. "
+                "Inputs: summary (dict), confirmation_token (str). "
+                "Output: reservation reference, tentative status, and idempotency key."
+            ),
+            fn=create_tentative,
         ),
         ToolDefinition(
             name="record_guest_name",

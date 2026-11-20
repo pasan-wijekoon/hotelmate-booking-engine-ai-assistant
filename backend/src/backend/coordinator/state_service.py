@@ -131,5 +131,56 @@ class StateService:
         return result
 
 
+    async def update_booking_flow(
+        self,
+        hotel_id: int,
+        session_id: str,
+        expected_version: int,
+        updates: Mapping[str, Any],
+        writer_name: str,
+    ) -> dict[str, Any]:
+        """
+        Update booking_flow fields with optimistic concurrency locking and step validation.
+        Written only by authorized system/booking/payment writers.
+        """
+        allowed_writers = {"booking", "payment", "system"}
+        if writer_name not in allowed_writers:
+            raise FieldOwnershipError(
+                f"Agent '{writer_name}' is not authorized to write to booking_flow."
+            )
+
+        set_fields: dict[str, Any] = {
+            f"booking_flow.{k}": v for k, v in updates.items()
+        }
+        set_fields["updated_by"] = writer_name
+        set_fields["updated_at"] = datetime.now(timezone.utc)
+
+        result = await self.collection.find_one_and_update(
+            {
+                "hotel_id": hotel_id,
+                "session_id": session_id,
+                "version": expected_version,
+            },
+            {
+                "$set": set_fields,
+                "$inc": {"version": 1},
+            },
+            return_document=True,
+        )
+
+        if result is None:
+            raise StateConflictError(
+                f"Booking flow update conflict for session {session_id} (version {expected_version} mismatch)."
+            )
+        return result
+
+    @staticmethod
+    def calculate_idempotency_key(hotel_id: int, session_id: str, summary_hash: str) -> str:
+        """Calculate canonical idempotency key for booking flow."""
+        import hashlib
+        raw = f"{hotel_id}|{session_id}|{summary_hash}"
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 # Global default instance
 default_state_service = StateService()
