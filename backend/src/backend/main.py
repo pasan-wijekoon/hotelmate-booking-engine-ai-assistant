@@ -15,7 +15,9 @@ from backend.api.chat_session_routes import router as chat_session_router
 from backend.api.chat_stream_routes import router as chat_stream_router
 from backend.api.widget_config_routes import router as widget_config_router
 from backend.api.agent_routes import router as agent_routes
+from backend.api.health_routes import router as health_router
 from backend.coordinator.session_manager import default_session_manager
+from backend.coordinator.llm import validate_llm_connectivity
 
 logging.basicConfig(
     level=logging.INFO,
@@ -32,6 +34,14 @@ async def lifespan(app: FastAPI):
     await connect_to_mongo()
     if db_manager.db is not None:
         await create_indexes(db_manager.db)
+    
+    # Validate LLM connectivity (non-blocking)
+    logger.info("Validating LLM configuration...")
+    llm_status = await validate_llm_connectivity()
+    if not llm_status["healthy"]:
+        logger.warning(f"LLM validation failed: {llm_status['error']}")
+        logger.warning("Chat functionality may be impaired. Please check configuration.")
+    
     await default_session_manager.start_reaper()
     yield
     # Shutdown: Close database connection and cleanup chat processes
@@ -63,6 +73,7 @@ app.include_router(chat_session_router)
 app.include_router(chat_stream_router)
 app.include_router(widget_config_router)
 app.include_router(agent_routes)
+app.include_router(health_router)
 
 
 def main() -> None:

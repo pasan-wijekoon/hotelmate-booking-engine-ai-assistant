@@ -47,7 +47,7 @@ def get_default_agent_catalog(ctx: SessionContext) -> dict[str, AgentDescriptor]
     avail_tools = availability_check_agent_tools.build_tools(ctx)
     rate_tools = ratePlan_Selection_agent_tools.build_tools(ctx)
     meal_tools = mealplan_selection_agent_tools.build_tools(ctx)
-    upsell_tools = Upselling_agent_tools.build_tools(ctx)
+    upsell_tools = upselling_agent_tools.build_tools(ctx)
     booking_tools = booking_agent_tools.build_tools(ctx)
     payment_tools = payment_agent_tools.build_tools(ctx)
     hotel_info_tools = hotel_information_tools.build_tools(ctx)

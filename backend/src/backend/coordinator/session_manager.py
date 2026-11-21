@@ -166,9 +166,9 @@ class SessionManager:
             "OLLAMA_EMBEDDING_MODEL": os.environ.get("OLLAMA_EMBEDDING_MODEL", ""),
             "LLM_LOCAL": os.environ.get("LLM_LOCAL", ""),
             "LLM_CLOUD": os.environ.get("LLM_CLOUD", ""),
-            "OPENROUTER_API_KEY": os.environ.get("OPENROUTER_API_KEY", ""),
-            "OPENROUTER_MODEL": os.environ.get("OPENROUTER_MODEL", ""),
-            "OPENROUTER_BASE_URL": os.environ.get("OPENROUTER_BASE_URL", ""),
+            "GROQ_API_KEY": os.environ.get("GROQ_API_KEY", ""),
+            "GROQ_MODEL": os.environ.get("GROQ_MODEL", ""),
+            "GROQ_BASE_URL": os.environ.get("GROQ_BASE_URL", ""),
         }
 
         try:

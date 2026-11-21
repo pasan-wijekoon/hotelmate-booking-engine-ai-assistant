@@ -17,7 +17,7 @@ from backend.config import (
     RUN_TIMEOUT_SECONDS,
 )
 from backend.coordinator.catalog import get_default_agent_catalog, load_specialized_agents
-from backend.coordinator.llm import create_chat_client
+from backend.coordinator.llm import create_chat_client, LLMError, LLMUnavailable
 from backend.coordinator.rules import LOCKED_PLATFORM_RULES
 from backend.coordinator.state_service import default_state_service
 from backend.tools.default_agent_tools.common import SessionContext, ToolDefinition
@@ -193,7 +193,54 @@ LIMITATIONS:
                 )
 
             step_count += 1
-            response = await self.llm.chat(history, tools=llm_tools if llm_tools else None)
+            
+            # Execute LLM call with proper exception handling
+            try:
+                response = await self.llm.chat(history, tools=llm_tools if llm_tools else None)
+            except LLMUnavailable as exc:
+                # Transient network/connectivity issues
+                logger.error(f"LLM unavailable for session {self.ctx.session_id}: {exc}")
+                return await _finalize_reply(
+                    "I'm having trouble connecting to the AI service right now. Please try again in a moment, or contact our front desk for immediate assistance.",
+                    steps=step_count,
+                    limit="llm_unavailable",
+                )
+            except LLMError as exc:
+                # API errors (auth, rate limit, malformed response, etc.)
+                logger.error(f"LLM error for session {self.ctx.session_id}: {exc.error_code} - {exc}")
+                
+                if exc.error_code == "llm_auth":
+                    return await _finalize_reply(
+                        "There's a configuration issue with the AI service. Please contact support or try again later.",
+                        steps=step_count,
+                        limit="llm_auth_error",
+                    )
+                elif exc.error_code == "llm_rate_limit":
+                    return await _finalize_reply(
+                        "The AI service is currently busy with many requests. Please wait a moment and try again.",
+                        steps=step_count,
+                        limit="llm_rate_limit",
+                    )
+                elif exc.error_code in ("llm_server_error", "llm_malformed"):
+                    return await _finalize_reply(
+                        "The AI service is experiencing technical difficulties. Please try again shortly, or contact our front desk.",
+                        steps=step_count,
+                        limit="llm_server_error",
+                    )
+                else:
+                    return await _finalize_reply(
+                        "I encountered an issue processing your request. Please try again or contact our front desk for assistance.",
+                        steps=step_count,
+                        limit="llm_error",
+                    )
+            except Exception as exc:
+                # Unexpected errors
+                logger.exception(f"Unexpected error during LLM call for session {self.ctx.session_id}")
+                return await _finalize_reply(
+                    "An unexpected error occurred. Please try again or contact our front desk for assistance.",
+                    steps=step_count,
+                    limit="unexpected_error",
+                )
 
             tool_calls = response.get("tool_calls")
             if not tool_calls:

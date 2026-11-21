@@ -50,14 +50,14 @@ OLLAMA_CHAT_MODEL: str = os.getenv("OLLAMA_CHAT_MODEL", "mistral").strip()
 # Select exactly one chat provider. Embeddings continue to use Ollama.
 LLM_LOCAL: bool = os.getenv("LLM_LOCAL", "true").strip().lower() in {"1", "true", "yes", "on"}
 LLM_CLOUD: bool = os.getenv("LLM_CLOUD", "false").strip().lower() in {"1", "true", "yes", "on"}
-OPENROUTER_API_KEY: str = os.getenv("OPENROUTER_API_KEY", "").strip()
-OPENROUTER_MODEL: str = os.getenv("OPENROUTER_MODEL", "google/gemma-4-26b-a4b-it:free").strip()
-OPENROUTER_BASE_URL: str = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
+GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "").strip()
+GROQ_MODEL: str = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
+GROQ_BASE_URL: str = os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1").rstrip("/")
 
 if LLM_LOCAL == LLM_CLOUD:
     raise ValueError("Set exactly one of LLM_LOCAL=true or LLM_CLOUD=true.")
-if LLM_CLOUD and not OPENROUTER_API_KEY:
-    raise ValueError("OPENROUTER_API_KEY is required when LLM_CLOUD=true.")
+if LLM_CLOUD and not GROQ_API_KEY:
+    raise ValueError("GROQ_API_KEY is required when LLM_CLOUD=true.")
 
 # AI Runtime & Governance Settings
 MAX_CHAT_PROCESSES: int = int(os.getenv("MAX_CHAT_PROCESSES", "50"))
@@ -66,5 +66,9 @@ MAX_COORDINATOR_STEPS: int = int(os.getenv("MAX_COORDINATOR_STEPS", "10"))
 MAX_DELEGATIONS_PER_RUN: int = int(os.getenv("MAX_DELEGATIONS_PER_RUN", "4"))
 MAX_IDENTICAL_TOOL_CALLS: int = int(os.getenv("MAX_IDENTICAL_TOOL_CALLS", "2"))
 RUN_TIMEOUT_SECONDS: float = float(os.getenv("RUN_TIMEOUT_SECONDS", "60.0"))
+
+# LLM Retry Configuration
+LLM_MAX_RETRIES: int = int(os.getenv("LLM_MAX_RETRIES", "2"))
+LLM_RETRY_DELAY: float = float(os.getenv("LLM_RETRY_DELAY", "1.0"))
 
 

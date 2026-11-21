@@ -83,7 +83,19 @@ async def run_worker_loop(hotel_id: int, session_id: str, language: str | None =
                 _emit({"type": "done", "run_id": run_id})
             except Exception as exc:
                 logger.exception("Error executing run in worker process")
-                _emit({"type": "error", "run_id": run_id, "code": "worker_error", "message": str(exc)})
+                error_code = "worker_error"
+                error_message = str(exc)
+                
+                # Extract error code if it's an LLM error that wasn't caught
+                if hasattr(exc, 'error_code'):
+                    error_code = exc.error_code
+                
+                _emit({
+                    "type": "error",
+                    "run_id": run_id,
+                    "code": error_code,
+                    "message": error_message
+                })
 
 
 def main():
