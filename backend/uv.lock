@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.14'",
@@ -1073,7 +1073,6 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "agent-framework" },
-    { name = "agent-framework-gemini" },
     { name = "chromadb" },
     { name = "fastapi" },
     { name = "httpx" },
@@ -1091,7 +1090,6 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "agent-framework", specifier = ">=1.26.0" },
-    { name = "agent-framework-gemini", specifier = ">=1.0.0b261112" },
     { name = "chromadb", specifier = ">=1.5.9" },
     { name = "fastapi", specifier = ">=0.162.2" },
     { name = "httpx", specifier = ">=0.28.1" },
