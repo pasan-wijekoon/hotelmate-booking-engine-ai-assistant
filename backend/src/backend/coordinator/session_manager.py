@@ -20,6 +20,7 @@ from backend.config import (
 )
 from backend.db.database import db_manager
 from backend.models.chat_session import CoordinatorStatus
+from backend.timing import timed
 
 logger = logging.getLogger(__name__)
 
@@ -172,14 +173,15 @@ class SessionManager:
         }
 
         try:
-            proc = await asyncio.create_subprocess_exec(
-                *args,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                env=clean_env,
-                cwd=str(BASE_DIR),
-            )
+            with timed("session_manager.create_worker"):
+                proc = await asyncio.create_subprocess_exec(
+                    *args,
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                    env=clean_env,
+                    cwd=str(BASE_DIR),
+                )
         except (OSError, NotImplementedError) as exc:
             raise WorkerStartupError(
                 f"Unable to create chat worker for session {session_id}: {exc}"

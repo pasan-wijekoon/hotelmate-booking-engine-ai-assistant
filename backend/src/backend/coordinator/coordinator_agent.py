@@ -26,6 +26,7 @@ from backend.governance.masking import contains_card_data, mask_all_sensitive
 from backend.governance.fact_checker import fact_check_reply
 from backend.governance.audit_logger import default_audit_logger
 from backend.models.guardrail_log import GuardrailType, GuardrailAction
+from backend.timing import timed
 
 logger = logging.getLogger(__name__)
 
@@ -45,28 +46,29 @@ class CoordinatorAgent:
 
     async def _build_tool_catalog(self) -> tuple[dict[str, ToolDefinition], list[dict[str, Any]]]:
         """Collects all tools from default + specialized agents formatted for LLM function calling."""
-        default_agents = get_default_agent_catalog(self.ctx)
-        specialized = await load_specialized_agents(self.ctx)
+        with timed("coordinator.build_tool_catalog"):
+            default_agents = get_default_agent_catalog(self.ctx)
+            specialized = await load_specialized_agents(self.ctx)
 
-        tools_by_name: dict[str, ToolDefinition] = {}
-        for agent in list(default_agents.values()) + specialized:
-            for tool in agent.tools:
-                tools_by_name[tool.name] = tool
+            tools_by_name: dict[str, ToolDefinition] = {}
+            for agent in list(default_agents.values()) + specialized:
+                for tool in agent.tools:
+                    tools_by_name[tool.name] = tool
 
-        # Format for Ollama function calling
-        llm_tools = []
-        for name, tool in tools_by_name.items():
-            llm_tools.append({
-                "type": "function",
-                "function": {
-                    "name": name,
-                    "description": tool.description,
-                    "parameters": {
-                        "type": "object",
-                        "properties": {},  # Model derives kwargs from description
+            # Format for Ollama function calling
+            llm_tools = []
+            for name, tool in tools_by_name.items():
+                llm_tools.append({
+                    "type": "function",
+                    "function": {
+                        "name": name,
+                        "description": tool.description,
+                        "parameters": {
+                            "type": "object",
+                            "properties": {},  # Model derives kwargs from description
+                        },
                     },
-                },
-            })
+                })
         return tools_by_name, llm_tools
 
     async def run(
@@ -196,7 +198,8 @@ LIMITATIONS:
             
             # Execute LLM call with proper exception handling
             try:
-                response = await self.llm.chat(history, tools=llm_tools if llm_tools else None)
+                with timed("coordinator.llm_chat"):
+                    response = await self.llm.chat(history, tools=llm_tools if llm_tools else None)
             except LLMUnavailable as exc:
                 # Transient network/connectivity issues
                 logger.error(f"LLM unavailable for session {self.ctx.session_id}: {exc}")
@@ -287,7 +290,8 @@ LIMITATIONS:
                 else:
                     try:
                         args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
-                        tool_result = await tool_def.fn(**args)
+                        with timed(f"coordinator.tool.{call_name}"):
+                            tool_result = await tool_def.fn(**args)
                     except Exception as exc:
                         tool_result = {"success": False, "error": str(exc)}
 

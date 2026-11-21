@@ -16,6 +16,7 @@ from backend.config import (
     OLLAMA_EMBEDDING_MODEL,
 )
 from backend.rag.indexer import COLLECTION_NAME
+from backend.timing import timed
 
 
 def _tokenize(text: str) -> list[str]:
@@ -68,29 +69,30 @@ class BM25Index:
 
 async def _embed_query(query: str) -> list[float]:
     """Embed query via Ollama (supports both /api/embed and /api/embeddings)."""
-    try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            # First try newer Ollama /api/embed
-            res = await client.post(
-                f"{OLLAMA_BASE_URL}/api/embed",
-                json={"model": OLLAMA_EMBEDDING_MODEL, "input": query},
-            )
-            if res.is_success:
-                data = res.json()
-                embeddings = data.get("embeddings", [])
-                if embeddings and isinstance(embeddings[0], list):
-                    return [float(v) for v in embeddings[0]]
-            
-            # Fallback to older /api/embeddings
-            res = await client.post(
-                f"{OLLAMA_BASE_URL}/api/embeddings",
-                json={"model": OLLAMA_EMBEDDING_MODEL, "prompt": query},
-            )
-            if res.is_success:
-                return [float(v) for v in res.json().get("embedding", [])]
-    except Exception:
-        pass
-    return []
+    with timed("rag.embed_query"):
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                # First try newer Ollama /api/embed
+                res = await client.post(
+                    f"{OLLAMA_BASE_URL}/api/embed",
+                    json={"model": OLLAMA_EMBEDDING_MODEL, "input": query},
+                )
+                if res.is_success:
+                    data = res.json()
+                    embeddings = data.get("embeddings", [])
+                    if embeddings and isinstance(embeddings[0], list):
+                        return [float(v) for v in embeddings[0]]
+                
+                # Fallback to older /api/embeddings
+                res = await client.post(
+                    f"{OLLAMA_BASE_URL}/api/embeddings",
+                    json={"model": OLLAMA_EMBEDDING_MODEL, "prompt": query},
+                )
+                if res.is_success:
+                    return [float(v) for v in res.json().get("embedding", [])]
+        except Exception:
+            pass
+        return []
 
 
 def _chroma_collection():
@@ -111,6 +113,16 @@ async def search_hotel_information(
     Hybrid search combining ChromaDB vector distance and BM25 text score.
     Applies strict hotel_id and language metadata filtering.
     """
+    with timed("rag.search_hotel_information"):
+        return await _search_hotel_information(hotel_id, query, language, limit)
+
+
+async def _search_hotel_information(
+    hotel_id: int,
+    query: str,
+    language: str | None,
+    limit: int,
+) -> list[dict[str, Any]]:
     collection = _chroma_collection()
 
     where_filter: dict[str, Any] = {"hotel_id": hotel_id}

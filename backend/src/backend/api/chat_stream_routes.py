@@ -22,6 +22,7 @@ from backend.coordinator.session_manager import (
 )
 from backend.db.database import db_manager
 from backend.models.chat_session import ChatMessage, MessageRole
+from backend.timing import timed
 
 logger = logging.getLogger(__name__)
 
@@ -42,11 +43,12 @@ async def chat_stream_endpoint(payload: StreamChatRequest, request: Request) -> 
     Spawns or reuses a dedicated process for the session.
     """
     try:
-        active_proc = await default_session_manager.get_or_start(
-            hotel_id=payload.hotel_id,
-            session_id=payload.session_id,
-            language=payload.language_hint,
-        )
+        with timed("session_manager.get_or_start"):
+            active_proc = await default_session_manager.get_or_start(
+                hotel_id=payload.hotel_id,
+                session_id=payload.session_id,
+                language=payload.language_hint,
+            )
     except SessionCapacityError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except (NotImplementedError, OSError, WorkerStartupError) as exc:
@@ -78,12 +80,13 @@ async def chat_stream_endpoint(payload: StreamChatRequest, request: Request) -> 
 
             # 2. Retrieve history for coordinator
             history = []
-            if db is not None:
-                session_doc = await db["chat_sessions"].find_one({"session_id": payload.session_id})
-                if session_doc and "messages" in session_doc:
-                    for m in session_doc["messages"]:
-                        role = "user" if m.get("role") == MessageRole.GUEST.value else "assistant"
-                        history.append({"role": role, "content": m.get("content", "")})
+            with timed("chat_stream.history_fetch"):
+                if db is not None:
+                    session_doc = await db["chat_sessions"].find_one({"session_id": payload.session_id})
+                    if session_doc and "messages" in session_doc:
+                        for m in session_doc["messages"]:
+                            role = "user" if m.get("role") == MessageRole.GUEST.value else "assistant"
+                            history.append({"role": role, "content": m.get("content", "")})
             if not history:
                 history = [{"role": "user", "content": payload.message}]
 
