@@ -186,6 +186,7 @@ export const useChat = ({
       let isAborted = false;
       let hasError = false;
       let errorMessage = '';
+      let errorCode = '';
 
       try {
         await streamChatReply(
@@ -199,7 +200,11 @@ export const useChat = ({
             },
             onError: (err) => {
               hasError = true;
+              errorCode = err.code || 'stream_error';
               errorMessage = err.message || 'Stream error';
+              
+              // Log for debugging
+              console.error(`[Chat] LLM Error: ${errorCode} - ${errorMessage}`);
             },
           },
           controller.signal
@@ -219,7 +224,20 @@ export const useChat = ({
         if (liveMessage.text.trim()) {
           tag = 'Interrupted';
         } else {
-          liveMessage.text = `I couldn't get an answer just now: ${errorMessage}`;
+          // Map error codes to user-friendly messages
+          const errorMessages: Record<string, string> = {
+            'llm_timeout': 'The AI is taking longer than usual. Please try again.',
+            'llm_auth': 'Service configuration error. Please contact support.',
+            'llm_auth_error': 'Service configuration error. Please contact support.',
+            'llm_rate_limit': 'Too many requests right now. Please wait a moment and try again.',
+            'llm_unavailable': 'AI service temporarily unavailable. Please try again shortly.',
+            'llm_server_error': 'The AI service is experiencing issues. Please try again shortly.',
+            'llm_error': 'AI service error. Please try again or contact support.',
+            'worker_error': 'Service error. Please try again.',
+            'stream_error': 'Connection error. Please try again.',
+          };
+          
+          liveMessage.text = errorMessages[errorCode] || errorMessage || 'Please try again.';
         }
       } else if (isAborted) {
         if (liveMessage.text.trim()) {
