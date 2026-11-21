@@ -17,7 +17,7 @@ from backend.tools.default_agent_tools.common import (
 from backend.tools.default_agent_tools import availability_check_agent_tools
 from backend.tools.default_agent_tools import ratePlan_Selection_agent_tools
 from backend.tools.default_agent_tools import mealplan_selection_agent_tools
-from backend.tools.default_agent_tools import Upselling_agent_tools
+from backend.tools.default_agent_tools import upselling_agent_tools
 from backend.tools.default_agent_tools import booking_agent_tools
 from backend.tools.default_agent_tools import payment_agent_tools
 from backend.tools.default_agent_tools import hotel_information_tools
