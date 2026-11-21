@@ -3,14 +3,14 @@ Ollama / LLM client wrapper supporting chat completion, function/tool calling,
 and test doubling via FakeChatClient.
 """
 
-from typing import Any, Callable, Mapping
-import json
+from typing import Any
 import httpx
 
 from backend.config import (
-    GEMINI_MODEL,
-    GOOGLE_API_KEY,
     LLM_CLOUD,
+    OPENROUTER_API_KEY,
+    OPENROUTER_BASE_URL,
+    OPENROUTER_MODEL,
     OLLAMA_BASE_URL,
     OLLAMA_CHAT_MODEL,
 )
@@ -78,13 +78,15 @@ class OllamaChatClient:
             raise LLMError("Ollama returned malformed JSON response.") from exc
 
 
-class GeminiChatClient:
-    """Google Gemini client using the Agent Framework Gemini provider."""
+class OpenRouterChatClient:
+    """Async chat client for OpenRouter's OpenAI-compatible API."""
 
-    def __init__(self, model: str = GEMINI_MODEL, api_key: str = GOOGLE_API_KEY):
-        from agent_framework_gemini import GeminiChatClient as FrameworkGeminiChatClient
-
-        self.client = FrameworkGeminiChatClient(model=model, api_key=api_key)
+    def __init__(self, model: str = OPENROUTER_MODEL, api_key: str = OPENROUTER_API_KEY,
+                 base_url: str = OPENROUTER_BASE_URL, timeout: float = 60.0):
+        self.model = model
+        self.api_key = api_key
+        self.base_url = base_url.rstrip("/")
+        self.timeout = timeout
 
     async def chat(
         self,
@@ -92,28 +94,31 @@ class GeminiChatClient:
         tools: list[dict[str, Any]] | None = None,
         temperature: float = 0.2,
     ) -> dict[str, Any]:
-        # The coordinator expects OpenAI-style tool calls. Agent Framework's
-        # Gemini adapter exposes normalized messages and function calls.
-        from agent_framework import ChatMessage
-
-        chat_messages = [ChatMessage(role=msg["role"], text=msg.get("content", "")) for msg in messages]
-        result = await self.client.get_response(chat_messages, tools=tools, temperature=temperature)
-        text = getattr(result, "text", "") or ""
-        tool_calls = []
-        for call in getattr(result, " function_calls", None) or getattr(result, "function_calls", None) or []:
-            tool_calls.append({
-                "id": getattr(call, "id", ""),
-                "type": "function",
-                "function": {
-                    "name": getattr(call, "name", ""),
-                    "arguments": getattr(call, "arguments", {}) or {},
-                },
-            })
-        return {"role": "assistant", "content": text, "tool_calls": tool_calls}
+        body: dict[str, Any] = {"model": self.model, "messages": messages, "temperature": temperature}
+        if tools:
+            body["tools"] = tools
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout) as client:
+                res = await client.post(
+                    f"{self.base_url}/chat/completions", json=body,
+                    headers={"Authorization": f"Bearer {self.api_key}"},
+                )
+        except httpx.TimeoutException as exc:
+            raise LLMUnavailable("OpenRouter request timed out.") from exc
+        except httpx.RequestError as exc:
+            raise LLMUnavailable(f"Network error communicating with OpenRouter: {exc}") from exc
+        if not res.is_success:
+            raise LLMError(f"OpenRouter returned HTTP {res.status_code}: {res.text[:200]}")
+        try:
+            message = res.json()["choices"][0]["message"]
+            return {"role": "assistant", "content": message.get("content") or "",
+                    "tool_calls": message.get("tool_calls", []) or []}
+        except (KeyError, IndexError, TypeError, ValueError) as exc:
+            raise LLMError("OpenRouter returned malformed JSON response.") from exc
 
 
 def create_chat_client():
-    return GeminiChatClient() if LLM_CLOUD else OllamaChatClient()
+    return OpenRouterChatClient() if LLM_CLOUD else OllamaChatClient()
 
 
 class FakeChatClient:

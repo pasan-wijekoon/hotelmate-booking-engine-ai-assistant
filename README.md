@@ -28,7 +28,7 @@ flowchart TD
     L3["Layer 3: Agentic AI Service (Microsoft Agent Framework + ReAct Agents)"]
     L4["Layer 4: Governance (Agent Governance Toolkit & Policy Engine)"]
     L5["Layer 5: Tools & Actions (PMS Connectors, Custom Tools, PayPlus Poller)"]
-    L6["Layer 6: Data & External Services (PMS APIs, PayPlus, Ollama LLM, Langfuse)"]
+    L6["Layer 6: Data & External Services (PMS APIs, PayPlus, OpenRouter / Ollama, Langfuse)"]
     L7["Layer 7: Persistence (MongoDB Sessions, Config & Audit Stores)"]
 
     L1 --> L2 --> L3 --> L4 --> L5 --> L6
@@ -43,7 +43,7 @@ flowchart TD
 |---|---|
 | **Presentation** | React (Embeddable Guest Widget & Control Panel Dashboard) |
 | **Agentic AI Core** | Python + Microsoft Agent Framework (ReAct pattern) |
-| **LLM Reasoning** | Ollama (Local Self-Hosted LLM) |
+| **LLM Reasoning** | OpenRouter cloud model or Ollama local model |
 | **Governance & Safety** | Agent Governance Toolkit (Rule-based Pre/Post Filters) |
 | **Database** | MongoDB (Chat Sessions, Configuration & Audit Stores) |
 | **Knowledge Base** | Vector DB / Embedding Store (Hotel Information RAG) |
@@ -106,9 +106,13 @@ NODE_ENV=development
 # Database
 MONGO_URI=mongodb://localhost:27017/hotelmate_ai
 
-# LLM Reasoning Service
+# LLM Reasoning (choose exactly one mode)
+LLM_LOCAL=true
+LLM_CLOUD=false
+OPENROUTER_API_KEY=
+OPENROUTER_MODEL=google/gemma-4-26b-a4b-it:free
 OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_MODEL=mistral
+OLLAMA_CHAT_MODEL=mistral
 
 # PMS Integration
 HotelMate_PMS_BASE_URL=https://api.hotelmate.example.com
