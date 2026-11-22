@@ -176,8 +176,6 @@ class SessionManager:
             "MONGODB_DB_NAME": os.environ.get("MONGODB_DB_NAME", ""),
             "OLLAMA_BASE_URL": os.environ.get("OLLAMA_BASE_URL", ""),
             "OLLAMA_EMBEDDING_MODEL": os.environ.get("OLLAMA_EMBEDDING_MODEL", ""),
-            "LLM_LOCAL": "",
-            "LLM_CLOUD": "",
             "NVIDIA_API_KEY": os.environ.get("NVIDIA_API_KEY", ""),
             "NVIDIA_MODEL": os.environ.get("NVIDIA_MODEL", ""),
             "NVIDIA_BASE_URL": os.environ.get("NVIDIA_BASE_URL", ""),
@@ -190,6 +188,24 @@ class SessionManager:
             "LLM_CONNECT_TIMEOUT_SECONDS": os.environ.get("LLM_CONNECT_TIMEOUT_SECONDS", ""),
             "LLM_READ_TIMEOUT_SECONDS": os.environ.get("LLM_READ_TIMEOUT_SECONDS", ""),
             "TOOL_TIMEOUT_SECONDS": os.environ.get("TOOL_TIMEOUT_SECONDS", ""),
+            "MAX_CHAT_HISTORY_MESSAGES": os.environ.get("MAX_CHAT_HISTORY_MESSAGES", ""),
+        }
+        typed_worker_settings = {
+            "RUN_TIMEOUT_SECONDS",
+            "MAX_COORDINATOR_STEPS",
+            "MAX_DELEGATIONS_PER_RUN",
+            "MAX_IDENTICAL_TOOL_CALLS",
+            "LLM_MAX_RETRIES",
+            "LLM_RETRY_DELAY",
+            "LLM_CONNECT_TIMEOUT_SECONDS",
+            "LLM_READ_TIMEOUT_SECONDS",
+            "TOOL_TIMEOUT_SECONDS",
+            "MAX_CHAT_HISTORY_MESSAGES",
+        }
+        clean_env = {
+            key: value
+            for key, value in clean_env.items()
+            if key not in typed_worker_settings or value
         }
 
         try:

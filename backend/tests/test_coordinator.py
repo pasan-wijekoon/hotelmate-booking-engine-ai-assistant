@@ -1,5 +1,6 @@
 import json
 import pytest
+import backend.coordinator.coordinator_agent as coordinator_module
 
 from backend.coordinator.catalog import get_default_agent_catalog
 from backend.coordinator.coordinator_agent import CoordinatorAgent
@@ -160,3 +161,25 @@ async def test_coordinator_reply_pii_masking():
     # Card number must be masked in final reply
     assert "4532" not in result["reply"]
     assert "**** **** **** 0366" in result["reply"]
+
+
+@pytest.mark.asyncio
+async def test_coordinator_caps_recent_history(monkeypatch):
+    monkeypatch.setattr(coordinator_module, "MAX_CHAT_HISTORY_MESSAGES", 3)
+    ctx = SessionContext(hotel_id=1, session_id="test-history")
+    fake_llm = FakeChatClient([{
+        "role": "assistant",
+        "content": "Current turn reply",
+    }])
+
+    messages = [
+        {"role": "user" if index % 2 == 0 else "assistant", "content": f"message-{index}"}
+        for index in range(10)
+    ]
+    coordinator = CoordinatorAgent(ctx=ctx, llm_client=fake_llm)
+    await coordinator.run(messages)
+
+    sent_messages = fake_llm.calls[0]["messages"]
+    assert sent_messages[0]["role"] == "system"
+    assert sent_messages[-1]["content"] == "message-9"
+    assert len(sent_messages) == 4

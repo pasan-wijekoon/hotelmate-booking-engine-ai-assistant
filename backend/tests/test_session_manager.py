@@ -14,6 +14,22 @@ from backend.config import BASE_DIR
 @pytest.mark.asyncio
 async def test_session_manager_process_spawning_and_isolation(monkeypatch):
     sm = SessionManager()
+    typed_worker_settings = (
+        "RUN_TIMEOUT_SECONDS",
+        "MAX_COORDINATOR_STEPS",
+        "MAX_DELEGATIONS_PER_RUN",
+        "MAX_IDENTICAL_TOOL_CALLS",
+        "LLM_MAX_RETRIES",
+        "LLM_RETRY_DELAY",
+        "LLM_CONNECT_TIMEOUT_SECONDS",
+        "LLM_READ_TIMEOUT_SECONDS",
+        "TOOL_TIMEOUT_SECONDS",
+        "MAX_CHAT_HISTORY_MESSAGES",
+    )
+    for setting in typed_worker_settings:
+        monkeypatch.delenv(setting, raising=False)
+    monkeypatch.setenv("MAX_DELEGATIONS_PER_RUN", "7")
+    monkeypatch.setenv("LLM_RETRY_DELAY", "")
 
     # Mock subprocess creation
     mock_stdin = AsyncMock()
@@ -50,11 +66,16 @@ async def test_session_manager_process_spawning_and_isolation(monkeypatch):
     subprocess_kwargs = asyncio.create_subprocess_exec.call_args.kwargs
     assert subprocess_kwargs["cwd"] == str(BASE_DIR)
     assert "USERPROFILE" in subprocess_kwargs["env"]
-    assert "LLM_LOCAL" in subprocess_kwargs["env"]
-    assert "LLM_CLOUD" in subprocess_kwargs["env"]
+    assert "LLM_LOCAL" not in subprocess_kwargs["env"]
+    assert "LLM_CLOUD" not in subprocess_kwargs["env"]
     assert "NVIDIA_API_KEY" in subprocess_kwargs["env"]
     assert "NVIDIA_MODEL" in subprocess_kwargs["env"]
     assert "NVIDIA_BASE_URL" in subprocess_kwargs["env"]
+    for setting in typed_worker_settings:
+        if setting == "MAX_DELEGATIONS_PER_RUN":
+            assert subprocess_kwargs["env"][setting] == "7"
+        else:
+            assert setting not in subprocess_kwargs["env"]
 
     # Send a run command
     await active.send_command({"type": "run", "messages": [{"role": "user", "content": "hi"}]})
@@ -108,6 +129,41 @@ async def test_read_events_drains_output_after_worker_exit():
     events = [event async for event in active.read_events()]
 
     assert [event["type"] for event in events] == ["final", "done"]
+
+
+@pytest.mark.asyncio
+async def test_read_events_rejects_stale_run_and_correlates_done():
+    mock_proc = MagicMock()
+    mock_proc.returncode = None
+    mock_proc.stdout.readline = AsyncMock(side_effect=[
+        b'{"type": "final", "run_id": "old-run", "text": "stale"}\n',
+        b'{"type": "done", "run_id": "old-run"}\n',
+        b'{"type": "status", "run_id": "current-run", "label": "checking"}\n',
+        b'{"type": "final", "run_id": "current-run", "text": "fresh"}\n',
+        b'{"type": "done", "run_id": "current-run"}\n',
+    ])
+    active = ActiveProcess(1, "correlation-session", mock_proc)
+
+    events = [event async for event in active.read_events("current-run")]
+
+    assert [event["type"] for event in events] == ["status", "final", "done"]
+    assert events[1]["text"] == "fresh"
+
+
+@pytest.mark.asyncio
+async def test_read_events_reports_stdout_eof_as_worker_exited():
+    mock_proc = MagicMock()
+    mock_proc.returncode = 0
+    mock_proc.stdout.readline = AsyncMock(return_value=b"")
+    active = ActiveProcess(1, "eof-session", mock_proc)
+
+    events = [event async for event in active.read_events("run-1")]
+
+    assert events == [{
+        "type": "error",
+        "code": "worker_exited",
+        "message": "Chat worker exited.",
+    }]
 
 
 @pytest.mark.asyncio

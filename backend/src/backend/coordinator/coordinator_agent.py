@@ -14,6 +14,7 @@ from backend.config import (
     MAX_COORDINATOR_STEPS,
     MAX_DELEGATIONS_PER_RUN,
     MAX_IDENTICAL_TOOL_CALLS,
+    MAX_CHAT_HISTORY_MESSAGES,
     RUN_TIMEOUT_SECONDS,
     TOOL_TIMEOUT_SECONDS,
 )
@@ -56,7 +57,7 @@ class CoordinatorAgent:
                 for tool in agent.tools:
                     tools_by_name[tool.name] = tool
 
-            # Format for Ollama function calling
+            # Format tools for the NVIDIA OpenAI-compatible function-calling API.
             llm_tools = []
             for name, tool in tools_by_name.items():
                 llm_tools.append({
@@ -64,9 +65,9 @@ class CoordinatorAgent:
                     "function": {
                         "name": name,
                         "description": tool.description,
-                        "parameters": {
+                        "parameters": tool.parameters_schema or {
                             "type": "object",
-                            "properties": {},  # Model derives kwargs from description
+                            "properties": {},
                         },
                     },
                 })
@@ -140,7 +141,10 @@ LIMITATIONS:
 - Choose tools exclusively from the provided catalog.
 """.strip()
 
-        history: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}] + list(messages)
+        history: list[dict[str, Any]] = (
+            [{"role": "system", "content": system_prompt}]
+            + list(messages)[-MAX_CHAT_HISTORY_MESSAGES:]
+        )
 
         step_count = 0
         delegation_count = 0

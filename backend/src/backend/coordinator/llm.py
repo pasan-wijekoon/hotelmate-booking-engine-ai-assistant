@@ -199,7 +199,11 @@ class FakeChatClient:
         temperature: float = 0.2,
         timeout: float | None = None,
     ) -> dict[str, Any]:
-        self.calls.append({"messages": messages, "tools": tools})
+        self.calls.append({
+            "messages": messages,
+            "tools": tools,
+            "timeout": timeout,
+        })
         if not self.script:
             return {"role": "assistant", "content": "I am here to help you with your booking."}
         return self.script.pop(0)
@@ -230,7 +234,7 @@ async def validate_llm_connectivity() -> dict[str, Any]:
             return result
 
         test_messages = [{"role": "user", "content": "hi"}]
-        logger.info(f"Testing {result['provider']} connectivity via SDK...")
+        logger.info(f"Testing {result['provider']} connectivity")
 
         response = await client.chat(test_messages, tools=None, temperature=0.2)
 

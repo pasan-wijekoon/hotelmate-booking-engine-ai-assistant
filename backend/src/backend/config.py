@@ -61,6 +61,7 @@ MAX_IDENTICAL_TOOL_CALLS: int = int(os.getenv("MAX_IDENTICAL_TOOL_CALLS", "2"))
 RUN_TIMEOUT_SECONDS: float = float(os.getenv("RUN_TIMEOUT_SECONDS", "60.0"))
 TOOL_TIMEOUT_SECONDS: float = float(os.getenv("TOOL_TIMEOUT_SECONDS", "20.0"))
 WORKER_READY_TIMEOUT_SECONDS: float = float(os.getenv("WORKER_READY_TIMEOUT_SECONDS", "30.0"))
+MAX_CHAT_HISTORY_MESSAGES: int = int(os.getenv("MAX_CHAT_HISTORY_MESSAGES", "20"))
 
 # LLM Retry Configuration
 LLM_MAX_RETRIES: int = int(os.getenv("LLM_MAX_RETRIES", "1"))
