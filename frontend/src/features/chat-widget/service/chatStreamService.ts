@@ -31,15 +31,18 @@ export async function streamChatReply(
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let totalTimer: ReturnType<typeof setTimeout> | undefined;
   let timedOut = false;
+  let timeoutCode: 'stream_idle_timeout' | 'llm_timeout' = 'llm_timeout';
   const resetIdle = () => {
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
       timedOut = true;
+      timeoutCode = 'stream_idle_timeout';
       controller.abort();
     }, STREAM_IDLE_TIMEOUT_MS);
   };
   totalTimer = setTimeout(() => {
     timedOut = true;
+    timeoutCode = 'llm_timeout';
     controller.abort();
   }, STREAM_TOTAL_TIMEOUT_MS);
   resetIdle();
@@ -114,9 +117,6 @@ export async function streamChatReply(
         } else if (eventType === 'error' && callbacks.onError) {
           sawError = true;
           callbacks.onError(parsed);
-        } else if (eventType === 'done' && callbacks.onDone) {
-          sawDone = true;
-          callbacks.onDone();
         } else if (eventType === 'done') {
           sawDone = true;
         }
@@ -141,7 +141,10 @@ export async function streamChatReply(
   }
   } catch (error) {
     if (timedOut && callbacks.onError) {
-      callbacks.onError({ code: 'llm_timeout', message: 'The assistant took too long to respond.' });
+      callbacks.onError({
+        code: timeoutCode,
+        message: 'The assistant took too long to respond.',
+      });
       return;
     }
     throw error;

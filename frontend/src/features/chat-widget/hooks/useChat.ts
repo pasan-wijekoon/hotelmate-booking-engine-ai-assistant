@@ -241,9 +241,10 @@ export const useChat = ({
         } else {
           liveMessage.text = 'Response stopped.';
         }
-        if (!hasError && !isAborted && !liveMessage.text.trim()) {
-          liveMessage.text = "I couldn't get a reply just now. Please try again.";
-        }
+      }
+
+      if (!hasError && !isAborted && !liveMessage.text.trim()) {
+        liveMessage.text = "I couldn't get a reply just now. Please try again.";
       }
 
       setStreamingMessage(null);
