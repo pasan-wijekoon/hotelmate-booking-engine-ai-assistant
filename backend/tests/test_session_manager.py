@@ -52,9 +52,9 @@ async def test_session_manager_process_spawning_and_isolation(monkeypatch):
     assert "USERPROFILE" in subprocess_kwargs["env"]
     assert "LLM_LOCAL" in subprocess_kwargs["env"]
     assert "LLM_CLOUD" in subprocess_kwargs["env"]
-    assert "GROQ_API_KEY" in subprocess_kwargs["env"]
-    assert "GROQ_MODEL" in subprocess_kwargs["env"]
-    assert "GROQ_BASE_URL" in subprocess_kwargs["env"]
+    assert "NVIDIA_API_KEY" in subprocess_kwargs["env"]
+    assert "NVIDIA_MODEL" in subprocess_kwargs["env"]
+    assert "NVIDIA_BASE_URL" in subprocess_kwargs["env"]
 
     # Send a run command
     await active.send_command({"type": "run", "messages": [{"role": "user", "content": "hi"}]})

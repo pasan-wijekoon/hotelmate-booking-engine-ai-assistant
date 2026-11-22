@@ -1,52 +1,48 @@
-from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
+import httpx
 
-from backend.coordinator.llm import GroqChatClient, LLMError
+from backend.coordinator.llm import NVIDIAChatClient, LLMError
 
 
 @pytest.mark.asyncio
-async def test_groq_chat_client_sends_openai_compatible_request():
-    fake_tool_call = MagicMock()
-    fake_tool_call.id = "call-1"
-    fake_tool_call.type = "function"
-    fake_tool_call.function.name = "check"
-    fake_tool_call.function.arguments = "{}"
+async def test_nvidia_chat_client_sends_openai_compatible_request(monkeypatch):
+    captured = {}
 
-    fake_message = MagicMock()
-    fake_message.content = "Choose a room"
-    fake_message.tool_calls = [fake_tool_call]
+    async def fake_post(self, url, **kwargs):
+        captured.update(url=url, **kwargs)
+        return httpx.Response(200, json={"choices": [{"message": {
+            "role": "assistant",
+            "content": "Choose a room",
+            "tool_calls": [{
+                "id": "call-1",
+                "type": "function",
+                "function": {"name": "check", "arguments": "{}"},
+            }],
+        }}]})
 
-    fake_choice = MagicMock()
-    fake_choice.message = fake_message
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    client = NVIDIAChatClient(
+        model="mistralai/mistral-large-4-1t-a52b",
+        api_key="secret",
+    )
+    result = await client.chat(
+        [{"role": "user", "content": "Find a room"}],
+        tools=[{"type": "function"}],
+    )
 
-    fake_response = MagicMock()
-    fake_response.choices = [fake_choice]
-
-    mock_create = AsyncMock(return_value=fake_response)
-
-    client = GroqChatClient(model="openai/gpt-oss-120b", api_key="secret")
-    with patch.object(client.client.chat.completions, "create", mock_create):
-        result = await client.chat(
-            [{"role": "user", "content": "Find a room"}],
-            tools=[{"type": "function"}],
-        )
-
-    mock_create.assert_called_once()
-    call_kwargs = mock_create.call_args.kwargs
-    assert call_kwargs["model"] == "openai/gpt-oss-120b"
-    assert call_kwargs["tools"] == [{"type": "function"}]
+    assert captured["url"] == "https://integrate.api.nvidia.com/v1/chat/completions"
+    assert captured["headers"]["Authorization"] == "Bearer secret"
+    assert captured["json"]["model"] == "mistralai/mistral-large-4-1t-a52b"
+    assert captured["json"]["tools"] == [{"type": "function"}]
     assert result["content"] == "Choose a room"
     assert result["tool_calls"][0]["id"] == "call-1"
 
 
 @pytest.mark.asyncio
-async def test_groq_rejects_malformed_response():
-    fake_response = MagicMock()
-    fake_response.choices = []
+async def test_nvidia_rejects_malformed_response(monkeypatch):
+    async def fake_post(self, url, **kwargs):
+        return httpx.Response(200, json={"choices": []})
 
-    mock_create = AsyncMock(return_value=fake_response)
-
-    client = GroqChatClient(api_key="secret")
-    with patch.object(client.client.chat.completions, "create", mock_create):
-        with pytest.raises(LLMError, match="malformed"):
-            await client.chat([])
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    with pytest.raises(LLMError, match="malformed"):
+        await NVIDIAChatClient(api_key="secret").chat([])
