@@ -15,6 +15,7 @@ from backend.config import (
     MAX_DELEGATIONS_PER_RUN,
     MAX_IDENTICAL_TOOL_CALLS,
     RUN_TIMEOUT_SECONDS,
+    TOOL_TIMEOUT_SECONDS,
 )
 from backend.coordinator.catalog import get_default_agent_catalog, load_specialized_agents
 from backend.coordinator.llm import create_chat_client, LLMError, LLMUnavailable
@@ -186,7 +187,8 @@ LIMITATIONS:
 
         while step_count < MAX_COORDINATOR_STEPS:
             # Check elapsed wall time
-            if time.time() - start_time > RUN_TIMEOUT_SECONDS:
+            remaining = RUN_TIMEOUT_SECONDS - (time.time() - start_time)
+            if remaining <= 2:
                 logger.warning("Coordinator run exceeded timeout limit.")
                 return await _finalize_reply(
                     "I'm sorry, your request took a bit longer than expected to process. Please contact the front desk directly for immediate assistance.",
@@ -199,7 +201,20 @@ LIMITATIONS:
             # Execute LLM call with proper exception handling
             try:
                 with timed("coordinator.llm_chat"):
-                    response = await self.llm.chat(history, tools=llm_tools if llm_tools else None)
+                    response = await asyncio.wait_for(
+                        self.llm.chat(
+                            history,
+                            tools=llm_tools if llm_tools else None,
+                            timeout=remaining,
+                        ),
+                        timeout=remaining,
+                    )
+            except asyncio.TimeoutError:
+                return await _finalize_reply(
+                    "I'm sorry, your request took a bit longer than expected to process. Please try again.",
+                    steps=step_count,
+                    limit="timeout",
+                )
             except LLMUnavailable as exc:
                 # Transient network/connectivity issues
                 logger.error(f"LLM unavailable for session {self.ctx.session_id}: {exc}")
@@ -291,7 +306,12 @@ LIMITATIONS:
                     try:
                         args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
                         with timed(f"coordinator.tool.{call_name}"):
-                            tool_result = await tool_def.fn(**args)
+                            tool_result = await asyncio.wait_for(
+                                tool_def.fn(**args),
+                                timeout=min(remaining, TOOL_TIMEOUT_SECONDS),
+                            )
+                    except asyncio.TimeoutError:
+                        tool_result = {"success": False, "error": "tool timed out"}
                     except Exception as exc:
                         tool_result = {"success": False, "error": str(exc)}
 
