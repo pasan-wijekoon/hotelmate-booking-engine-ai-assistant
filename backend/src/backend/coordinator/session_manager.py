@@ -17,6 +17,7 @@ from backend.config import (
     BASE_DIR,
     CHAT_PROCESS_IDLE_TIMEOUT_SECONDS,
     MAX_CHAT_PROCESSES,
+    WORKER_READY_TIMEOUT_SECONDS,
 )
 from backend.db.database import db_manager
 from backend.models.chat_session import CoordinatorStatus
@@ -42,6 +43,8 @@ class ActiveProcess:
         self.proc = proc
         self.lock = asyncio.Lock()
         self.last_active_at = datetime.now(timezone.utc)
+        self.stderr_tail = ""
+        self.stderr_task: asyncio.Task | None = None
 
     def is_alive(self) -> bool:
         return self.proc.returncode is None
@@ -54,25 +57,34 @@ class ActiveProcess:
         await self.proc.stdin.drain()
         self.last_active_at = datetime.now(timezone.utc)
 
-    async def read_events(self) -> AsyncGenerator[dict[str, Any], None]:
+    async def read_events(self, run_id: str | None = None, tick: float = 10.0) -> AsyncGenerator[dict[str, Any], None]:
         if self.proc.stdout is None:
             return
         while True:
-            line_bytes = await self.proc.stdout.readline()
+            try:
+                line_bytes = await asyncio.wait_for(self.proc.stdout.readline(), timeout=tick)
+            except asyncio.TimeoutError:
+                yield {"type": "tick"}
+                continue
             if not line_bytes:
-                break
-            line = line_bytes.decode("utf-8").strip()
+                yield {"type": "error", "code": "worker_exited", "message": "Chat worker exited."}
+                return
+            line = line_bytes.decode("utf-8", errors="replace").strip()
             if not line:
                 continue
             try:
                 event = json.loads(line)
+                if run_id is not None and event.get("run_id") not in (None, run_id):
+                    continue
                 yield event
-                if event.get("type") in ("done", "stopped"):
+                if event.get("type") in ("done", "stopped", "error"):
                     break
             except json.JSONDecodeError:
                 continue
 
     async def terminate(self) -> None:
+        if self.stderr_task:
+            self.stderr_task.cancel()
         if self.is_alive():
             try:
                 await self.send_command({"type": "stop"})
@@ -163,13 +175,21 @@ class SessionManager:
             "MONGODB_URL": os.environ.get("MONGODB_URL", ""),
             "MONGODB_DB_NAME": os.environ.get("MONGODB_DB_NAME", ""),
             "OLLAMA_BASE_URL": os.environ.get("OLLAMA_BASE_URL", ""),
-            "OLLAMA_CHAT_MODEL": os.environ.get("OLLAMA_CHAT_MODEL", ""),
             "OLLAMA_EMBEDDING_MODEL": os.environ.get("OLLAMA_EMBEDDING_MODEL", ""),
-            "LLM_LOCAL": os.environ.get("LLM_LOCAL", ""),
-            "LLM_CLOUD": os.environ.get("LLM_CLOUD", ""),
+            "LLM_LOCAL": "",
+            "LLM_CLOUD": "",
             "NVIDIA_API_KEY": os.environ.get("NVIDIA_API_KEY", ""),
             "NVIDIA_MODEL": os.environ.get("NVIDIA_MODEL", ""),
             "NVIDIA_BASE_URL": os.environ.get("NVIDIA_BASE_URL", ""),
+            "RUN_TIMEOUT_SECONDS": os.environ.get("RUN_TIMEOUT_SECONDS", ""),
+            "MAX_COORDINATOR_STEPS": os.environ.get("MAX_COORDINATOR_STEPS", ""),
+            "MAX_DELEGATIONS_PER_RUN": os.environ.get("MAX_DELEGATIONS_PER_RUN", ""),
+            "MAX_IDENTICAL_TOOL_CALLS": os.environ.get("MAX_IDENTICAL_TOOL_CALLS", ""),
+            "LLM_MAX_RETRIES": os.environ.get("LLM_MAX_RETRIES", ""),
+            "LLM_RETRY_DELAY": os.environ.get("LLM_RETRY_DELAY", ""),
+            "LLM_CONNECT_TIMEOUT_SECONDS": os.environ.get("LLM_CONNECT_TIMEOUT_SECONDS", ""),
+            "LLM_READ_TIMEOUT_SECONDS": os.environ.get("LLM_READ_TIMEOUT_SECONDS", ""),
+            "TOOL_TIMEOUT_SECONDS": os.environ.get("TOOL_TIMEOUT_SECONDS", ""),
         }
 
         try:
@@ -188,6 +208,20 @@ class SessionManager:
             ) from exc
 
         active = ActiveProcess(hotel_id=hotel_id, session_id=session_id, proc=proc)
+        async def drain_stderr() -> None:
+            if proc.stderr is None:
+                return
+            while True:
+                try:
+                    line = await proc.stderr.readline()
+                except TypeError:
+                    return
+                if not line:
+                    return
+                text = line.decode("utf-8", errors="replace").strip()
+                active.stderr_tail = (active.stderr_tail + text)[-4096:]
+                logger.info("chat_worker: %s", text)
+        active.stderr_task = asyncio.create_task(drain_stderr())
         self.processes[session_id] = active
 
         # Update chat_sessions collection in DB
@@ -220,11 +254,11 @@ class SessionManager:
                 try:
                     line_bytes = await asyncio.wait_for(
                         proc.stdout.readline(),
-                        timeout=10.0,
+                        timeout=WORKER_READY_TIMEOUT_SECONDS,
                     )
                 except asyncio.TimeoutError as exc:
                     raise WorkerStartupError(
-                        "Chat worker did not become ready within 10 seconds."
+                        f"Chat worker did not become ready within {WORKER_READY_TIMEOUT_SECONDS:g} seconds."
                     ) from exc
 
                 if not line_bytes:

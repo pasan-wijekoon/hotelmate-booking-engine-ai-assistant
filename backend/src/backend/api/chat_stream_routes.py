@@ -8,8 +8,11 @@ persisted directly to agent_states in MongoDB, never sent through the LLM prompt
 """
 
 from typing import AsyncGenerator
+import asyncio
+import time
 import json
 import logging
+import uuid
 from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -23,10 +26,13 @@ from backend.coordinator.session_manager import (
 from backend.db.database import db_manager
 from backend.models.chat_session import ChatMessage, MessageRole
 from backend.timing import timed
+from backend.config import RUN_TIMEOUT_SECONDS
+from backend.service.chat_session_service import append_message_to_session
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/chat", tags=["Guest Chat"])
+_cleanup_tasks: set = set()
 
 
 class StreamChatRequest(BaseModel):
@@ -61,20 +67,17 @@ async def chat_stream_endpoint(payload: StreamChatRequest, request: Request) -> 
     async def sse_event_generator() -> AsyncGenerator[str, None]:
         # Lock per session so turns are serialized
         async with active_proc.lock:
+            completed = False
+            run_id = uuid.uuid4().hex
             # 1. Append user message to database
             db = db_manager.db
             if db is not None:
-                user_msg = ChatMessage(
-                    role=MessageRole.GUEST,
-                    content=payload.message,
-                    created_at=datetime.now(timezone.utc),
-                )
-                await db["chat_sessions"].update_one(
-                    {"session_id": payload.session_id, "hotel_id": payload.hotel_id},
-                    {
-                        "$push": {"messages": user_msg.model_dump()},
-                        "$set": {"last_active_at": datetime.now(timezone.utc)},
-                    },
+                await append_message_to_session(
+                    db,
+                    payload.hotel_id,
+                    payload.session_id,
+                    "guest",
+                    payload.message,
                     upsert=True,
                 )
 
@@ -93,13 +96,18 @@ async def chat_stream_endpoint(payload: StreamChatRequest, request: Request) -> 
             # 3. Instruct worker process to execute
             await active_proc.send_command({
                 "type": "run",
-                "run_id": f"run_{int(datetime.now().timestamp())}",
+                "run_id": run_id,
                 "messages": history,
             })
 
             full_reply_text = ""
+            deadline = time.monotonic() + RUN_TIMEOUT_SECONDS + 15
             try:
-                async for event in active_proc.read_events():
+                try:
+                    event_stream = active_proc.read_events(run_id)
+                except TypeError:
+                    event_stream = active_proc.read_events()
+                async for event in event_stream:
                     # Handle client disconnect
                     if await request.is_disconnected():
                         logger.info("Client disconnected during SSE stream for %s", payload.session_id)
@@ -118,28 +126,35 @@ async def chat_stream_endpoint(payload: StreamChatRequest, request: Request) -> 
                         for i in range(0, len(text), chunk_size):
                             yield f"event: reply\ndata: {json.dumps({'text': text[i:i+chunk_size]})}\n\n"
                     elif ev_type == "done":
+                        completed = True
                         yield f"event: done\ndata: {json.dumps({'status': 'complete'})}\n\n"
                         break
                     elif ev_type == "error":
+                        completed = True
                         yield f"event: error\ndata: {json.dumps({'code': event.get('code'), 'message': event.get('message')})}\n\n"
                         break
+                    elif ev_type == "tick":
+                        if time.monotonic() >= deadline:
+                            completed = True
+                            yield f"event: error\ndata: {json.dumps({'code': 'llm_timeout', 'message': 'The assistant took too long to respond.'})}\n\n"
+                            break
+                        yield ": keepalive\n\n"
             except Exception as exc:
                 yield f"event: error\ndata: {json.dumps({'code': 'stream_error', 'message': str(exc)})}\n\n"
 
             # 4. Save final assistant response to DB
             if full_reply_text and db is not None:
-                assistant_msg = ChatMessage(
-                    role=MessageRole.ASSISTANT,
-                    content=full_reply_text,
-                    created_at=datetime.now(timezone.utc),
+                await append_message_to_session(
+                    db,
+                    payload.hotel_id,
+                    payload.session_id,
+                    "assistant",
+                    full_reply_text,
                 )
-                await db["chat_sessions"].update_one(
-                    {"session_id": payload.session_id, "hotel_id": payload.hotel_id},
-                    {
-                        "$push": {"messages": assistant_msg.model_dump()},
-                        "$set": {"last_active_at": datetime.now(timezone.utc)},
-                    },
-                )
+            if not completed:
+                task = asyncio.create_task(default_session_manager.stop_session(payload.session_id))
+                _cleanup_tasks.add(task)
+                task.add_done_callback(_cleanup_tasks.discard)
 
     return StreamingResponse(
         sse_event_generator(),

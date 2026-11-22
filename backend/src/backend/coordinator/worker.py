@@ -13,6 +13,7 @@ import sys
 
 from backend.coordinator.coordinator_agent import CoordinatorAgent
 from backend.tools.default_agent_tools.common import SessionContext
+from backend.config import RUN_TIMEOUT_SECONDS
 
 logger = logging.getLogger("coordinator_worker")
 
@@ -32,16 +33,20 @@ async def run_worker_loop(hotel_id: int, session_id: str, language: str | None =
     )
     coordinator = CoordinatorAgent(ctx=ctx)
 
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue[bytes] = asyncio.Queue()
+
+    def pump_stdin() -> None:
+        for raw in iter(sys.stdin.buffer.readline, b""):
+            loop.call_soon_threadsafe(queue.put_nowait, raw)
+        loop.call_soon_threadsafe(queue.put_nowait, b"")
+
+    import threading
+    threading.Thread(target=pump_stdin, daemon=True).start()
     _emit({"type": "ready", "session_id": session_id, "hotel_id": hotel_id})
 
-    # Read JSON lines from stdin
-    loop = asyncio.get_event_loop()
-    reader = asyncio.StreamReader()
-    protocol = asyncio.StreamReaderProtocol(reader)
-    await loop.connect_read_pipe(lambda: protocol, sys.stdin)
-
     while True:
-        line_bytes = await reader.readline()
+        line_bytes = await queue.get()
         if not line_bytes:
             # EOF, parent closed connection
             break
@@ -73,7 +78,10 @@ async def run_worker_loop(hotel_id: int, session_id: str, language: str | None =
                 _emit({"type": "status", "run_id": run_id, "label": label})
 
             try:
-                result = await coordinator.run(messages, on_status=on_status_callback)
+                result = await asyncio.wait_for(
+                    coordinator.run(messages, on_status=on_status_callback),
+                    timeout=RUN_TIMEOUT_SECONDS + 10,
+                )
                 _emit({
                     "type": "final",
                     "run_id": run_id,
@@ -81,6 +89,13 @@ async def run_worker_loop(hotel_id: int, session_id: str, language: str | None =
                     "limit_reached": result.get("limit_reached"),
                 })
                 _emit({"type": "done", "run_id": run_id})
+            except asyncio.TimeoutError:
+                _emit({
+                    "type": "error",
+                    "run_id": run_id,
+                    "code": "llm_timeout",
+                    "message": "Run exceeded time limit.",
+                })
             except Exception as exc:
                 logger.exception("Error executing run in worker process")
                 error_code = "worker_error"
@@ -105,6 +120,11 @@ def main():
     parser.add_argument("--language", type=str, default=None, help="Initial language hint")
     args = parser.parse_args()
 
+    logging.basicConfig(
+        level=logging.INFO,
+        stream=sys.stderr,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
     try:
         asyncio.run(run_worker_loop(args.hotel_id, args.session_id, args.language))
     except KeyboardInterrupt:
