@@ -26,7 +26,7 @@ from backend.coordinator.session_manager import (
 from backend.db.database import db_manager
 from backend.models.chat_session import ChatMessage, MessageRole
 from backend.timing import timed
-from backend.config import RUN_TIMEOUT_SECONDS
+from backend.config import MAX_CHAT_HISTORY_MESSAGES, RUN_TIMEOUT_SECONDS
 from backend.service.chat_session_service import append_message_to_session
 
 logger = logging.getLogger(__name__)
@@ -68,6 +68,7 @@ async def chat_stream_endpoint(payload: StreamChatRequest, request: Request) -> 
         # Lock per session so turns are serialized
         async with active_proc.lock:
             completed = False
+            cleanup_needed = False
             run_id = uuid.uuid4().hex
             # 1. Append user message to database
             db = db_manager.db
@@ -78,7 +79,6 @@ async def chat_stream_endpoint(payload: StreamChatRequest, request: Request) -> 
                     payload.session_id,
                     "guest",
                     payload.message,
-                    upsert=True,
                 )
 
             # 2. Retrieve history for coordinator
@@ -90,6 +90,7 @@ async def chat_stream_endpoint(payload: StreamChatRequest, request: Request) -> 
                         for m in session_doc["messages"]:
                             role = "user" if m.get("role") == MessageRole.GUEST.value else "assistant"
                             history.append({"role": role, "content": m.get("content", "")})
+                    history = history[-MAX_CHAT_HISTORY_MESSAGES:]
             if not history:
                 history = [{"role": "user", "content": payload.message}]
 
@@ -111,6 +112,7 @@ async def chat_stream_endpoint(payload: StreamChatRequest, request: Request) -> 
                     # Handle client disconnect
                     if await request.is_disconnected():
                         logger.info("Client disconnected during SSE stream for %s", payload.session_id)
+                        cleanup_needed = True
                         break
 
                     ev_type = event.get("type")
@@ -131,15 +133,19 @@ async def chat_stream_endpoint(payload: StreamChatRequest, request: Request) -> 
                         break
                     elif ev_type == "error":
                         completed = True
+                        if event.get("code") in ("worker_exited", "llm_timeout"):
+                            cleanup_needed = True
                         yield f"event: error\ndata: {json.dumps({'code': event.get('code'), 'message': event.get('message')})}\n\n"
                         break
                     elif ev_type == "tick":
                         if time.monotonic() >= deadline:
                             completed = True
+                            cleanup_needed = True
                             yield f"event: error\ndata: {json.dumps({'code': 'llm_timeout', 'message': 'The assistant took too long to respond.'})}\n\n"
                             break
                         yield ": keepalive\n\n"
             except Exception as exc:
+                cleanup_needed = True
                 yield f"event: error\ndata: {json.dumps({'code': 'stream_error', 'message': str(exc)})}\n\n"
 
             # 4. Save final assistant response to DB
@@ -151,7 +157,7 @@ async def chat_stream_endpoint(payload: StreamChatRequest, request: Request) -> 
                     "assistant",
                     full_reply_text,
                 )
-            if not completed:
+            if not completed or cleanup_needed:
                 task = asyncio.create_task(default_session_manager.stop_session(payload.session_id))
                 _cleanup_tasks.add(task)
                 task.add_done_callback(_cleanup_tasks.discard)
