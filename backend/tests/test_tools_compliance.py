@@ -1,4 +1,5 @@
 import pytest
+import inspect
 from backend.tools.default_agent_tools.common import SessionContext
 from backend.tools.default_agent_tools import (
     availability_check_agent_tools,
@@ -53,3 +54,31 @@ def test_tools_hide_hotel_id_from_model():
             assert "hotel_id" not in sig.parameters, (
                 f"Tool {t.name} exposes 'hotel_id' in its signature! Tools must bind it from SessionContext."
             )
+
+
+def test_default_tool_schemas_match_callable_parameters():
+    ctx = SessionContext(hotel_id=1, session_id="test-session")
+    tool_modules = [
+        availability_check_agent_tools,
+        ratePlan_Selection_agent_tools,
+        mealplan_selection_agent_tools,
+        upselling_agent_tools,
+        booking_agent_tools,
+        payment_agent_tools,
+    ]
+
+    for mod in tool_modules:
+        for tool in mod.build_tools(ctx):
+            schema = tool.parameters_schema
+            assert schema["type"] == "object"
+
+            callable_names = {
+                name
+                for name, parameter in inspect.signature(tool.fn).parameters.items()
+                if name not in ("hotel_id", "ctx", "payload_spec")
+                and parameter.kind not in (
+                    inspect.Parameter.VAR_POSITIONAL,
+                    inspect.Parameter.VAR_KEYWORD,
+                )
+            }
+            assert set(schema["properties"]) == callable_names

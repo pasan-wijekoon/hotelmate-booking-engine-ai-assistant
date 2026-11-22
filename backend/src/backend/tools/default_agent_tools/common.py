@@ -4,6 +4,7 @@ Shared tool utilities, envelope formatting, validators, and description linting.
 
 from dataclasses import dataclass, field
 from datetime import date, datetime
+import inspect
 import re
 from typing import Any, Callable, Mapping
 
@@ -98,11 +99,59 @@ def validate_description(description: str, name: str = "tool/agent") -> None:
         raise ValueError(f"{name} description is missing 'Output:' section.")
 
 
+def _parameters_schema_from_signature(fn: Callable[..., Any]) -> dict[str, Any]:
+    """Derive a conservative JSON Schema from a tool function signature."""
+    properties: dict[str, Any] = {}
+    required: list[str] = []
+
+    for parameter in inspect.signature(fn).parameters.values():
+        if parameter.name in ("hotel_id", "ctx", "payload_spec"):
+            continue
+        if parameter.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
+            continue
+
+        name = parameter.name
+        annotation = parameter.annotation
+        if annotation in (int, "int") or name.endswith("_id") or name in (
+            "adults", "children", "nights", "stay_nights", "room_count",
+            "guest_count", "quantity",
+        ):
+            schema: dict[str, Any] = {"type": "integer"}
+        elif annotation in (float, "float") or name.endswith("_amount"):
+            schema = {"type": "number"}
+        elif annotation in (bool, "bool"):
+            schema = {"type": "boolean"}
+        elif annotation in (list, "list") or name.endswith("_ids"):
+            schema = {"type": "array", "items": {"type": "string"}}
+        elif name in ("check_in", "check_out"):
+            schema = {"type": "string", "format": "date"}
+        else:
+            schema = {"type": "string"}
+
+        if parameter.default is not inspect.Parameter.empty:
+            if parameter.default is not None:
+                schema["default"] = parameter.default
+        else:
+            required.append(name)
+        properties[name] = schema
+
+    result: dict[str, Any] = {
+        "type": "object",
+        "properties": properties,
+    }
+    if required:
+        result["required"] = required
+    return result
+
+
 @dataclass
 class ToolDefinition:
     name: str
     description: str
     fn: Callable[..., Any]
+    parameters_schema: dict[str, Any] | None = None
 
     def __post_init__(self):
         validate_description(self.description, self.name)
+        if self.parameters_schema is None:
+            self.parameters_schema = _parameters_schema_from_signature(self.fn)
