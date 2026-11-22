@@ -7,7 +7,6 @@ import { generateId, autoGenerateTitle } from '../utils/formatters';
 import {
   createSessionOnBackend,
   syncSessionToBackend,
-  appendMessageToBackend,
   deleteSessionFromBackend,
 } from '../service/chatSessionSyncService';
 
@@ -165,11 +164,6 @@ export const useChat = ({
         msgs: [...session.msgs, userMsg]
       }));
 
-      // Async sync to database
-      if (activeSession) {
-        appendMessageToBackend(config.hotelId, activeSession.id, userMsg);
-      }
-
       setIsBusy(true);
 
       const liveMessage: ChatMessage = {
@@ -235,6 +229,8 @@ export const useChat = ({
             'llm_error': 'AI service error. Please try again or contact support.',
             'worker_error': 'Service error. Please try again.',
             'stream_error': 'Connection error. Please try again.',
+            'stream_idle_timeout': 'The assistant is taking too long. Please try again.',
+            'stream_incomplete': 'The connection closed before a reply was completed.',
           };
           
           liveMessage.text = errorMessages[errorCode] || errorMessage || 'Please try again.';
@@ -244,6 +240,9 @@ export const useChat = ({
           tag = 'Stopped';
         } else {
           liveMessage.text = 'Response stopped.';
+        }
+        if (!hasError && !isAborted && !liveMessage.text.trim()) {
+          liveMessage.text = "I couldn't get a reply just now. Please try again.";
         }
       }
 
@@ -259,10 +258,6 @@ export const useChat = ({
           ...session,
           msgs: [...session.msgs, finalMsg]
         }));
-
-        if (activeSession) {
-          appendMessageToBackend(config.hotelId, activeSession.id, finalMsg);
-        }
 
         if (!isAborted && !hasError && onAssistantMessageFinished) {
           onAssistantMessageFinished();

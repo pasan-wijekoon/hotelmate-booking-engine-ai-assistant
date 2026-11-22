@@ -7,6 +7,8 @@ const API_BASE_URL = (
   || import.meta.env.VITE_BACKEND_API_URL
   || 'http://localhost:5000'
 ).replace(/\/+$/, '');
+const STREAM_IDLE_TIMEOUT_MS = 30_000;
+const STREAM_TOTAL_TIMEOUT_MS = 90_000;
 
 export interface SSEStreamCallbacks {
   onStatus?: (label: string) => void;
@@ -23,6 +25,27 @@ export async function streamChatReply(
   callbacks: SSEStreamCallbacks,
   signal?: AbortSignal
 ): Promise<void> {
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  signal?.addEventListener('abort', onAbort);
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  let totalTimer: ReturnType<typeof setTimeout> | undefined;
+  let timedOut = false;
+  const resetIdle = () => {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, STREAM_IDLE_TIMEOUT_MS);
+  };
+  totalTimer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, STREAM_TOTAL_TIMEOUT_MS);
+  resetIdle();
+  let sawDone = false;
+  let sawError = false;
+  try {
   const response = await fetch(`${API_BASE_URL}/api/chat/stream`, {
     method: 'POST',
     headers: {
@@ -34,7 +57,7 @@ export async function streamChatReply(
       session_id: sessionId,
       message,
     }),
-    signal,
+    signal: controller.signal,
   });
 
   if (!response.ok) {
@@ -59,6 +82,7 @@ export async function streamChatReply(
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
+    resetIdle();
 
     buffer += decoder.decode(value, { stream: true });
     const lines = buffer.split('\n\n');
@@ -88,9 +112,13 @@ export async function streamChatReply(
         } else if (eventType === 'ui' && callbacks.onUIEvent) {
           callbacks.onUIEvent(parsed);
         } else if (eventType === 'error' && callbacks.onError) {
+          sawError = true;
           callbacks.onError(parsed);
         } else if (eventType === 'done' && callbacks.onDone) {
+          sawDone = true;
           callbacks.onDone();
+        } else if (eventType === 'done') {
+          sawDone = true;
         }
       } catch {
         // ignore parse error on incomplete chunks
@@ -98,7 +126,28 @@ export async function streamChatReply(
     }
   }
 
-  if (callbacks.onDone) {
+  if (timedOut && callbacks.onError) {
+    callbacks.onError({
+      code: 'stream_idle_timeout',
+      message: 'The chat stream timed out.',
+    });
+  } else if (!sawDone && !sawError && callbacks.onError) {
+    callbacks.onError({
+      code: 'stream_incomplete',
+      message: 'Connection closed before a reply was completed.',
+    });
+  } else if (sawDone && callbacks.onDone) {
     callbacks.onDone();
+  }
+  } catch (error) {
+    if (timedOut && callbacks.onError) {
+      callbacks.onError({ code: 'llm_timeout', message: 'The assistant took too long to respond.' });
+      return;
+    }
+    throw error;
+  } finally {
+    if (idleTimer) clearTimeout(idleTimer);
+    if (totalTimer) clearTimeout(totalTimer);
+    signal?.removeEventListener('abort', onAbort);
   }
 }
