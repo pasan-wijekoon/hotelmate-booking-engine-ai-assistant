@@ -167,9 +167,9 @@ class SessionManager:
             "OLLAMA_EMBEDDING_MODEL": os.environ.get("OLLAMA_EMBEDDING_MODEL", ""),
             "LLM_LOCAL": os.environ.get("LLM_LOCAL", ""),
             "LLM_CLOUD": os.environ.get("LLM_CLOUD", ""),
-            "GROQ_API_KEY": os.environ.get("GROQ_API_KEY", ""),
-            "GROQ_MODEL": os.environ.get("GROQ_MODEL", ""),
-            "GROQ_BASE_URL": os.environ.get("GROQ_BASE_URL", ""),
+            "NVIDIA_API_KEY": os.environ.get("NVIDIA_API_KEY", ""),
+            "NVIDIA_MODEL": os.environ.get("NVIDIA_MODEL", ""),
+            "NVIDIA_BASE_URL": os.environ.get("NVIDIA_BASE_URL", ""),
         }
 
         try:

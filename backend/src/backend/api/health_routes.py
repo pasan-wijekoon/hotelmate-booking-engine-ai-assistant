@@ -4,7 +4,7 @@ Health check endpoints for monitoring system status.
 
 from fastapi import APIRouter
 from backend.coordinator.llm import validate_llm_connectivity
-from backend.config import LLM_CLOUD, LLM_LOCAL, GROQ_MODEL, OLLAMA_CHAT_MODEL
+from backend.config import LLM_CLOUD, LLM_LOCAL, NVIDIA_MODEL, OLLAMA_CHAT_MODEL
 
 router = APIRouter(prefix="/api/health", tags=["Health"])
 
@@ -20,14 +20,14 @@ async def health_check_llm():
     # Add configuration hints
     config_info = {
         "mode": "cloud" if LLM_CLOUD else "local",
-        "model": GROQ_MODEL if LLM_CLOUD else OLLAMA_CHAT_MODEL,
+        "model": NVIDIA_MODEL if LLM_CLOUD else OLLAMA_CHAT_MODEL,
     }
     
     if not status["healthy"]:
         hints = []
         if LLM_CLOUD:
-            hints.append("Check GROQ_API_KEY in backend/.env file")
-            hints.append("Verify API key at: https://console.groq.com/keys")
+            hints.append("Check NVIDIA_API_KEY in backend/.env file")
+            hints.append("Verify API key at: https://build.nvidia.com/")
             hints.append("Check your internet connection")
         else:
             hints.append("Ensure Ollama is running: ollama serve")

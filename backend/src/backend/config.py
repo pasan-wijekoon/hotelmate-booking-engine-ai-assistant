@@ -50,14 +50,17 @@ OLLAMA_CHAT_MODEL: str = os.getenv("OLLAMA_CHAT_MODEL", "mistral").strip()
 # Select exactly one chat provider. Embeddings continue to use Ollama.
 LLM_LOCAL: bool = os.getenv("LLM_LOCAL", "true").strip().lower() in {"1", "true", "yes", "on"}
 LLM_CLOUD: bool = os.getenv("LLM_CLOUD", "false").strip().lower() in {"1", "true", "yes", "on"}
-GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "").strip()
-GROQ_MODEL: str = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
-GROQ_BASE_URL: str = os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1").rstrip("/")
+NVIDIA_API_KEY: str = os.getenv("NVIDIA_API_KEY", "").strip()
+NVIDIA_MODEL: str = os.getenv("NVIDIA_MODEL", "mistralai/mistral-large-4-1t-a52b").strip()
+NVIDIA_BASE_URL: str = os.getenv(
+    "NVIDIA_BASE_URL",
+    "https://integrate.api.nvidia.com/v1",
+).rstrip("/")
 
 if LLM_LOCAL == LLM_CLOUD:
     raise ValueError("Set exactly one of LLM_LOCAL=true or LLM_CLOUD=true.")
-if LLM_CLOUD and not GROQ_API_KEY:
-    raise ValueError("GROQ_API_KEY is required when LLM_CLOUD=true.")
+if LLM_CLOUD and not NVIDIA_API_KEY:
+    raise ValueError("NVIDIA_API_KEY is required when LLM_CLOUD=true.")
 
 # AI Runtime & Governance Settings
 MAX_CHAT_PROCESSES: int = int(os.getenv("MAX_CHAT_PROCESSES", "50"))

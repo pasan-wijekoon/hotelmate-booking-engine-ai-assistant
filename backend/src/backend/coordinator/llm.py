@@ -2,7 +2,7 @@
 LLM client wrapper supporting chat completion, function/tool calling,
 and test doubling via FakeChatClient.
 
-Cloud provider: Groq (via official groq Python SDK)
+Cloud provider: NVIDIA NIM (via OpenAI-compatible HTTP API)
 Local provider:  Ollama (via HTTP)
 """
 
@@ -11,14 +11,11 @@ import asyncio
 import logging
 import httpx
 
-from groq import AsyncGroq
-from groq import AuthenticationError, RateLimitError, APIStatusError, APIConnectionError, APITimeoutError
-
 from backend.config import (
     LLM_CLOUD,
-    GROQ_API_KEY,
-    GROQ_BASE_URL,
-    GROQ_MODEL,
+    NVIDIA_API_KEY,
+    NVIDIA_BASE_URL,
+    NVIDIA_MODEL,
     OLLAMA_BASE_URL,
     OLLAMA_CHAT_MODEL,
     LLM_MAX_RETRIES,
@@ -148,14 +145,14 @@ class OllamaChatClient:
             raise LLMError("Ollama returned malformed JSON response.", error_code="llm_malformed") from exc
 
 
-class GroqChatClient:
-    """Async chat client for Groq using the official Groq Python SDK."""
+class NVIDIAChatClient:
+    """Async chat client for NVIDIA's OpenAI-compatible API."""
 
     def __init__(
         self,
-        model: str = GROQ_MODEL,
-        api_key: str = GROQ_API_KEY,
-        base_url: str = GROQ_BASE_URL,
+        model: str = NVIDIA_MODEL,
+        api_key: str = NVIDIA_API_KEY,
+        base_url: str = NVIDIA_BASE_URL,
         timeout: float = 60.0,
         max_retries: int | None = None,
         retry_delay: float | None = None,
@@ -166,7 +163,6 @@ class GroqChatClient:
         self.timeout = timeout
         self.max_retries = max_retries if max_retries is not None else LLM_MAX_RETRIES
         self.retry_delay = retry_delay if retry_delay is not None else LLM_RETRY_DELAY
-        self.client = AsyncGroq(api_key=self.api_key, base_url=self.base_url, timeout=self.timeout)
 
     async def chat(
         self,
@@ -175,100 +171,99 @@ class GroqChatClient:
         temperature: float = 0.2,
     ) -> dict[str, Any]:
         """
-        Sends a chat completion request via the Groq SDK.
+        Sends a chat completion request via NVIDIA NIM.
         Returns OpenAI-style message dict: {"role": "assistant", "content": ..., "tool_calls": [...]}
         """
         last_exception = None
 
         for attempt in range(self.max_retries + 1):
             try:
-                kwargs: dict[str, Any] = {
+                body: dict[str, Any] = {
                     "model": self.model,
                     "messages": messages,
                     "temperature": temperature,
+                    "stream": False,
                 }
                 if tools:
-                    kwargs["tools"] = tools
+                    body["tools"] = tools
 
-                response = await self.client.chat.completions.create(**kwargs)
+                async with httpx.AsyncClient(timeout=self.timeout) as client:
+                    response = await client.post(
+                        f"{self.base_url}/chat/completions",
+                        headers={
+                            "Authorization": f"Bearer {self.api_key}",
+                            "Accept": "application/json",
+                        },
+                        json=body,
+                    )
 
-                if not response.choices:
-                    raise LLMError("Groq returned malformed response.", error_code="llm_malformed")
+                if not response.is_success:
+                    status = response.status_code
+                    error_text = response.text[:500]
+                    logger.error(f"NVIDIA API status error ({status}): {error_text}")
+                    if status in (401, 403):
+                        raise LLMError(
+                            "NVIDIA authentication failed. Please check NVIDIA_API_KEY.",
+                            error_code="llm_auth",
+                            status_code=status,
+                        )
+                    if status == 429:
+                        raise LLMError(
+                            "NVIDIA rate limit exceeded. Please wait and try again.",
+                            error_code="llm_rate_limit",
+                            status_code=status,
+                        )
+                    if status >= 500:
+                        raise LLMError(
+                            "NVIDIA server error. The service may be temporarily down.",
+                            error_code="llm_server_error",
+                            status_code=status,
+                        )
+                    raise LLMError(
+                        f"NVIDIA API error (HTTP {status}): {error_text}",
+                        error_code="llm_error",
+                        status_code=status,
+                    )
 
-                message = response.choices[0].message
-                result: dict[str, Any] = {
-                    "role": "assistant",
-                    "content": message.content or "",
-                    "tool_calls": [],
-                }
-                if message.tool_calls:
-                    result["tool_calls"] = [
-                        {
-                            "id": tc.id,
-                            "type": tc.type,
-                            "function": {
-                                "name": tc.function.name,
-                                "arguments": tc.function.arguments,
-                            },
-                        }
-                        for tc in message.tool_calls
-                    ]
-                return result
+                try:
+                    payload = response.json()
+                    message = payload["choices"][0]["message"]
+                    tool_calls = message.get("tool_calls") or []
+                    return {
+                        "role": "assistant",
+                        "content": message.get("content") or "",
+                        "tool_calls": tool_calls,
+                    }
+                except (KeyError, IndexError, TypeError, ValueError) as exc:
+                    logger.error(f"NVIDIA malformed response: {response.text[:500]}")
+                    raise LLMError(
+                        "NVIDIA returned malformed response.",
+                        error_code="llm_malformed",
+                    ) from exc
 
-            except APITimeoutError as exc:
+            except httpx.TimeoutException as exc:
                 last_exception = exc
-                logger.warning(f"Groq timeout on attempt {attempt + 1}/{self.max_retries + 1}")
+                logger.warning(f"NVIDIA timeout on attempt {attempt + 1}/{self.max_retries + 1}")
                 if attempt < self.max_retries:
                     await asyncio.sleep(self.retry_delay * (2 ** attempt))
                     continue
-                raise LLMUnavailable("Groq request timed out after retries.") from exc
+                raise LLMUnavailable("NVIDIA request timed out after retries.") from exc
 
-            except APIConnectionError as exc:
+            except httpx.RequestError as exc:
                 last_exception = exc
                 logger.warning(
-                    f"Groq connection error on attempt {attempt + 1}/{self.max_retries + 1}: {exc}"
+                    f"NVIDIA connection error on attempt {attempt + 1}/{self.max_retries + 1}: {exc}"
                 )
                 if attempt < self.max_retries:
                     await asyncio.sleep(self.retry_delay * (2 ** attempt))
                     continue
-                raise LLMUnavailable(f"Network error communicating with Groq: {exc}") from exc
-
-            except AuthenticationError as exc:
-                logger.error(f"Groq authentication error: {exc}")
-                raise LLMError(
-                    "Groq authentication failed. Please check your GROQ_API_KEY in the .env file.",
-                    error_code="llm_auth",
-                    status_code=401,
-                ) from exc
-
-            except RateLimitError as exc:
-                logger.error(f"Groq rate limit error: {exc}")
-                raise LLMError(
-                    "Groq rate limit exceeded. Please wait a moment and try again.",
-                    error_code="llm_rate_limit",
-                    status_code=429,
-                ) from exc
-
-            except APIStatusError as exc:
-                status = exc.status_code
-                logger.error(f"Groq API status error ({status}): {exc}")
-                if status >= 500:
-                    raise LLMError(
-                        "Groq server error. The service may be temporarily down.",
-                        error_code="llm_server_error",
-                        status_code=status,
-                    ) from exc
-                raise LLMError(
-                    f"Groq API error (HTTP {status}): {exc}",
-                    error_code="llm_error",
-                    status_code=status,
-                ) from exc
+                raise LLMUnavailable(f"Network error communicating with NVIDIA: {exc}") from exc
 
             except LLMError:
                 raise  # already typed, let it propagate
 
             except Exception as exc:
-                logger.exception(f"Unexpected error calling Groq: {exc}")
+                logger.exception("Unexpected error calling NVIDIA")
                 raise LLMError(f"Unexpected error: {exc}", error_code="llm_error") from exc
 
         if last_exception:
@@ -277,7 +272,7 @@ class GroqChatClient:
 
 
 def create_chat_client():
-    return GroqChatClient() if LLM_CLOUD else OllamaChatClient()
+    return NVIDIAChatClient() if LLM_CLOUD else OllamaChatClient()
 
 
 class FakeChatClient:
@@ -309,7 +304,7 @@ async def validate_llm_connectivity() -> dict[str, Any]:
     Does not raise — returns error details for logging.
     """
     result: dict[str, Any] = {
-        "provider": "groq" if LLM_CLOUD else "ollama",
+        "provider": "nvidia" if LLM_CLOUD else "ollama",
         "healthy": False,
         "error": None,
         "details": {},
@@ -319,13 +314,13 @@ async def validate_llm_connectivity() -> dict[str, Any]:
         client = create_chat_client()
 
         if LLM_CLOUD:
-            result["details"]["model"] = GROQ_MODEL
-            result["details"]["base_url"] = GROQ_BASE_URL
-            result["details"]["api_key_configured"] = bool(GROQ_API_KEY)
+            result["details"]["model"] = NVIDIA_MODEL
+            result["details"]["base_url"] = NVIDIA_BASE_URL
+            result["details"]["api_key_configured"] = bool(NVIDIA_API_KEY)
 
-            if not GROQ_API_KEY:
-                result["error"] = "GROQ_API_KEY is not configured in .env file"
-                logger.warning("Groq API key is missing. Please set GROQ_API_KEY in .env file.")
+            if not NVIDIA_API_KEY:
+                result["error"] = "NVIDIA_API_KEY is not configured in .env file"
+                logger.warning("NVIDIA API key is missing. Please set NVIDIA_API_KEY in .env file.")
                 return result
         else:
             result["details"]["model"] = OLLAMA_CHAT_MODEL
@@ -350,8 +345,8 @@ async def validate_llm_connectivity() -> dict[str, Any]:
         logger.error(f" {result['provider'].capitalize()} configuration error: {exc}")
 
         if LLM_CLOUD and exc.error_code == "llm_auth":
-            logger.error("   → Check your GROQ_API_KEY in .env file")
-            logger.error("   → Get your API key from: https://console.groq.com/keys")
+            logger.error("   → Check your NVIDIA_API_KEY in .env file")
+            logger.error("   → Get an API key from: https://build.nvidia.com/")
 
     except LLMUnavailable as exc:
         result["error"] = f"unavailable: {str(exc)}"
@@ -362,7 +357,7 @@ async def validate_llm_connectivity() -> dict[str, Any]:
             logger.error("   → Ensure Ollama is running: ollama serve")
         else:
             logger.error("   → Check your internet connection")
-            logger.error("   → Groq may be experiencing issues")
+            logger.error("   → NVIDIA NIM may be experiencing issues")
 
     except Exception as exc:
         result["error"] = f"unexpected: {str(exc)}"
