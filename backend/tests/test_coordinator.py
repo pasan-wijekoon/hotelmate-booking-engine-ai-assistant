@@ -4,7 +4,7 @@ import backend.coordinator.coordinator_agent as coordinator_module
 
 from backend.coordinator.catalog import get_default_agent_catalog
 from backend.coordinator.coordinator_agent import CoordinatorAgent
-from backend.coordinator.llm import FakeChatClient
+from backend.llm import FakeChatClient
 from backend.tools.default_agent_tools.common import SessionContext
 
 

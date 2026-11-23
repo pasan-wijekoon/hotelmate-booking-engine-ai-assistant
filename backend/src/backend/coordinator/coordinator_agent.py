@@ -19,9 +19,9 @@ from backend.config import (
     TOOL_TIMEOUT_SECONDS,
 )
 from backend.coordinator.catalog import get_default_agent_catalog, load_specialized_agents
-from backend.coordinator.llm import create_chat_client, LLMError, LLMUnavailable
-from backend.coordinator.rules import LOCKED_PLATFORM_RULES
-from backend.coordinator.state_service import default_state_service
+from backend.llm import create_chat_client, LLMError, LLMUnavailable
+from backend.rules import LOCKED_PLATFORM_RULES
+from backend.service.state_service import default_state_service
 from backend.tools.default_agent_tools.common import SessionContext, ToolDefinition
 from backend.governance.injection_detector import detect_prompt_injection
 from backend.governance.masking import contains_card_data, mask_all_sensitive

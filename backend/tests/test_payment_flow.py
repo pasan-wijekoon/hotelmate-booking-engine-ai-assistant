@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from backend.service.payplus_payment_service import PayPlusPaymentService, PayPlusPaymentError
 from backend.service.payment_polling_service import PaymentPollingService
-from backend.coordinator.state_service import StateService
+from backend.service.state_service import StateService
 from backend.tools.default_agent_tools.common import SessionContext
 from backend.tools.default_agent_tools.payment_agent_tools import build_tools
 
@@ -183,7 +183,7 @@ async def test_context_bound_payment_link_tool(fake_mongo_collection, monkeypatc
     tools = {t.name: t for t in build_tools(ctx)}
 
     monkeypatch.setattr(
-        "backend.coordinator.state_service.default_state_service._db_client",
+        "backend.service.state_service.default_state_service._db_client",
         {"agent_states": collection},
     )
     monkeypatch.setattr(

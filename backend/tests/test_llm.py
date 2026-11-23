@@ -1,8 +1,8 @@
 import httpx
 import pytest
-import backend.coordinator.llm as llm_module
+import backend.llm as llm_module
 
-from backend.coordinator.llm import (
+from backend.llm import (
     FakeChatClient,
     LLMError,
     LLMUnavailable,

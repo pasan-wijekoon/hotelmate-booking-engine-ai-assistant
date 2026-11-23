@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 import logging
 from typing import Any
 
-from backend.coordinator.state_service import default_state_service, StateService
+from backend.service.state_service import default_state_service, StateService
 from backend.service.pms_client import PmsClient, PmsError
 
 logger = logging.getLogger(__name__)

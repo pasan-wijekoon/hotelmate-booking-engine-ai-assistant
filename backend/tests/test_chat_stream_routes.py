@@ -176,7 +176,7 @@ async def test_record_guest_name_tool_saves_to_db():
     record_name_tool = next(t for t in tools if t.name == "record_guest_name")
 
     with patch(
-        "backend.coordinator.state_service.default_state_service",
+        "backend.service.state_service.default_state_service",
         mock_state_service,
     ):
         result = await record_name_tool.fn(guest_name="Jane Doe")

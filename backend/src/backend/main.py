@@ -17,7 +17,7 @@ from backend.api.widget_config_routes import router as widget_config_router
 from backend.api.agent_routes import router as agent_routes
 from backend.api.health_routes import router as health_router
 from backend.coordinator.session_manager import default_session_manager
-from backend.coordinator.llm import validate_llm_connectivity
+from backend.llm import validate_llm_connectivity
 
 logging.basicConfig(
     level=logging.INFO,

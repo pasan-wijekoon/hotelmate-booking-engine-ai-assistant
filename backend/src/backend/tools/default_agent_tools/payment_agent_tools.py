@@ -235,7 +235,7 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
         Creates a PayPlus payment session URL for the booking.
         Validates that a tentative booking exists and initiates background confirmation tracking.
         """
-        from backend.coordinator.state_service import default_state_service
+        from backend.service.state_service import default_state_service
         try:
             doc = await default_state_service.get_or_create(hotel_id, ctx.session_id)
             flow = doc.get("booking_flow") or {}

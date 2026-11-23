@@ -9,7 +9,7 @@ from backend.service.pms_client import (
     PmsHttpError,
     PmsBadPayload,
 )
-from backend.coordinator.state_service import (
+from backend.service.state_service import (
     StateService,
     StateConflictError,
     FieldOwnershipError,

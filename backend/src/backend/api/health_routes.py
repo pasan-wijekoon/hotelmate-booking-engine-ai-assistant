@@ -3,7 +3,7 @@ Health check endpoints for monitoring system status.
 """
 
 from fastapi import APIRouter
-from backend.coordinator.llm import validate_llm_connectivity
+from backend.llm import validate_llm_connectivity
 from backend.config import NVIDIA_MODEL
 
 router = APIRouter(prefix="/api/health", tags=["Health"])

@@ -1,7 +1,7 @@
 import pytest
 from unittest.mock import AsyncMock, patch
 
-from backend.coordinator.state_service import StateService, default_state_service, FieldOwnershipError
+from backend.service.state_service import StateService, default_state_service, FieldOwnershipError
 from backend.tools.default_agent_tools.common import SessionContext
 from backend.tools.default_agent_tools.booking_agent_tools import (
     build_tools,
@@ -131,7 +131,7 @@ async def test_context_bound_booking_flow_execution(fake_mongo_collection, monke
     tools = {t.name: t for t in build_tools(ctx)}
 
     monkeypatch.setattr(
-        "backend.coordinator.state_service.default_state_service._db_client",
+        "backend.service.state_service.default_state_service._db_client",
         {"agent_states": fake_mongo_collection},
     )
 

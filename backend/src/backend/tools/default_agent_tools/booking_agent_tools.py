@@ -372,7 +372,7 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
         if res.get("success"):
             summary_data = res.get("summary")
             try:
-                from backend.coordinator.state_service import default_state_service
+                from backend.service.state_service import default_state_service
                 doc = await default_state_service.get_or_create(ctx.hotel_id, ctx.session_id)
                 await default_state_service.update_booking_flow(
                     hotel_id=ctx.hotel_id,
@@ -398,7 +398,7 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
             return error_envelope("validation_error", "confirmation_token is required.")
         token = confirmation_token.strip()
         try:
-            from backend.coordinator.state_service import default_state_service
+            from backend.service.state_service import default_state_service
             doc = await default_state_service.get_or_create(ctx.hotel_id, ctx.session_id)
             current_flow = doc.get("booking_flow") or {}
             if current_flow.get("summary_hash") != token:
@@ -444,7 +444,7 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
         )
         if res.get("success"):
             try:
-                from backend.coordinator.state_service import default_state_service
+                from backend.service.state_service import default_state_service
                 doc = await default_state_service.get_or_create(ctx.hotel_id, ctx.session_id)
                 current_flow = doc.get("booking_flow") or {}
                 if current_flow.get("step") == "confirmed":
@@ -474,7 +474,7 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
         if not isinstance(confirmation_token, str) or confirmation_token != summary.get("confirmation_token"):
             return error_envelope("validation_error", "Invalid or mismatched confirmation_token.")
 
-        from backend.coordinator.state_service import default_state_service
+        from backend.service.state_service import default_state_service
         try:
             doc = await default_state_service.get_or_create(ctx.hotel_id, ctx.session_id)
             shared = doc.get("shared") or {}
@@ -557,7 +557,7 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
         if len(name) > 120:
             return error_envelope("validation_error", "guest_name must be 120 characters or fewer.")
         try:
-            from backend.coordinator.state_service import default_state_service
+            from backend.service.state_service import default_state_service
             doc = await default_state_service.get_or_create(ctx.hotel_id, ctx.session_id)
             await default_state_service.update_shared_state(
                 hotel_id=ctx.hotel_id,
@@ -580,7 +580,7 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
             return error_envelope("validation_error", "guest_email must be a valid email address.")
         email = guest_email.strip()
         try:
-            from backend.coordinator.state_service import default_state_service
+            from backend.service.state_service import default_state_service
             doc = await default_state_service.get_or_create(ctx.hotel_id, ctx.session_id)
             await default_state_service.update_shared_state(
                 hotel_id=ctx.hotel_id,
@@ -603,7 +603,7 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
             return error_envelope("validation_error", "guest_phone must be a valid phone number.")
         phone = guest_phone.strip()
         try:
-            from backend.coordinator.state_service import default_state_service
+            from backend.service.state_service import default_state_service
             doc = await default_state_service.get_or_create(ctx.hotel_id, ctx.session_id)
             await default_state_service.update_shared_state(
                 hotel_id=ctx.hotel_id,
