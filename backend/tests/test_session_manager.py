@@ -12,6 +12,46 @@ from backend.config import BASE_DIR
 
 
 @pytest.mark.asyncio
+async def test_chat_worker_initializes_and_closes_mongodb(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    import backend.coordinator.worker as worker_module
+
+    connected = []
+    closed = []
+    captured_context = []
+    fake_db = object()
+
+    async def fake_connect():
+        connected.append(True)
+        worker_module.db_manager.db = fake_db
+
+    async def fake_close():
+        closed.append(True)
+        worker_module.db_manager.db = None
+
+    class FakeCoordinator:
+        def __init__(self, ctx):
+            captured_context.append(ctx)
+
+    monkeypatch.setattr(worker_module, "connect_to_mongo", fake_connect)
+    monkeypatch.setattr(worker_module, "close_mongo_connection", fake_close)
+    monkeypatch.setattr(worker_module, "CoordinatorAgent", FakeCoordinator)
+    monkeypatch.setattr(
+        sys,
+        "stdin",
+        SimpleNamespace(buffer=SimpleNamespace(readline=lambda: b"")),
+    )
+
+    await worker_module.run_worker_loop(1, "mongo-worker-test")
+
+    assert connected == [True]
+    assert closed == [True]
+    assert captured_context[0].db is fake_db
+
+
+@pytest.mark.asyncio
 async def test_session_manager_process_spawning_and_isolation(monkeypatch):
     sm = SessionManager()
     typed_worker_settings = (
