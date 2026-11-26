@@ -4,24 +4,25 @@ from backend.tools.default_agent_tools.mealplan_selection_agent_tools import (
     select_hotel_meal_plan,
 )
 
-
 MEAL_PLAN_SELECTION_AGENT_NAME = "Meal Plan Selection"
 
 MEAL_PLAN_SELECTION_AGENT_DESCRIPTION = (
     "Lists the hotel's meal plans and helps the guest select or remove "
-    "one unconfirmed meal plan."
+    "one unconfirmed meal plan. Inputs: optional meal_plan_id. "
+    "Output: verified meal plan options or selection."
 )
 
 MEAL_PLAN_SELECTION_AGENT_INSTRUCTIONS = """
-You are the Meal Plan Selection worker agent. The Supervisor talks to the guest.
-Use offer_hotel_meal_plans to show plans returned by the PMS.
+You are the Meal Plan Selection worker agent. The Coordinator talks to the guest.
+Strictly execute the workflow in MealPlan_Selection_agent.svg:
+1. Receive rateplans from the RatePlan agent (parallel step).
+2. Call find_mealplans_for_rateplans (or offer_meal_plans) to find only available meal plans for the rateplans.
+3. Return the verified meal plans back to the RatePlan / Availability agent flow.
+4. If a guest selects a meal plan, use select_meal_plan to validate and record the selection.
+
+This agent is an independent meal-plan validator used inside the availability flow.
+Use shared stay and room state only as context; do not collect, change, or validate availability fields, and do not route to another agent.
 Never invent a meal plan, meal inclusion, short code, or availability.
-Use select_hotel_meal_plan only when the guest has provided or confirmed a positive
-meal-plan ID. Return the normalized selected plan to the Supervisor.
-Use remove_hotel_meal_plan only for an unconfirmed selection before booking.
-A meal plan is confirmed only after the hotel system confirms the booking.
-Return structured plan options and selection status to the Supervisor.
-Do not route the guest to another agent or claim that a booking changed.
 """.strip()
 
 MEAL_PLAN_SELECTION_AGENT_TOOLS = (
