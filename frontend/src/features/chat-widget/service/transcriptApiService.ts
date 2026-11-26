@@ -22,7 +22,8 @@ export const sendChatTranscriptApi = async (
   email: string,
   messages: ChatMessage[],
   sessionTitle = 'HotelMate Chat',
-  hotelName = 'HotelMate'
+  hotelName = 'HotelMate',
+  hotelId?: number
 ): Promise<EmailTranscriptResponse> => {
   const payload = {
     email,
@@ -33,6 +34,7 @@ export const sendChatTranscriptApi = async (
     })),
     session_title: sessionTitle,
     hotel_name: hotelName,
+    hotel_id: hotelId,
     transcript_text: generateTranscriptText(messages, sessionTitle, hotelName)
   };
 

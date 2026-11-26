@@ -279,6 +279,7 @@ export const ChatWidget: React.FC = () => {
           messages={messages}
           sessionTitle={activeSession?.title}
           hotelName={widgetConfig.hotel_name}
+          hotelId={chatConfig.hotelId}
         />
         <DeleteConfirmModal
           isOpen={isDeleteModalOpen}

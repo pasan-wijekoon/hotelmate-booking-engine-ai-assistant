@@ -8,6 +8,7 @@ interface EmailModalProps {
   messages: ChatMessage[];
   sessionTitle?: string;
   hotelName?: string;
+  hotelId?: number;
 }
 
 export const EmailModal: React.FC<EmailModalProps> = ({
@@ -15,7 +16,8 @@ export const EmailModal: React.FC<EmailModalProps> = ({
   onClose,
   messages,
   sessionTitle,
-  hotelName
+  hotelName,
+  hotelId
 }) => {
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
@@ -42,7 +44,8 @@ export const EmailModal: React.FC<EmailModalProps> = ({
         trimmed,
         messages,
         sessionTitle || 'HotelMate Chat',
-        hotelName || 'HotelMate'
+        hotelName || 'HotelMate',
+        hotelId
       );
       setViewUrl(response.view_url || null);
       setIsDone(true);
