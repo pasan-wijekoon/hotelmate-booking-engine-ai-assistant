@@ -24,6 +24,7 @@ from backend.coordinator.session_manager import (
     WorkerStartupError,
 )
 from backend.db.database import db_manager
+from backend.models.documents import ChatSessionDocument, document_dict
 from backend.models.chat_session import ChatMessage, MessageRole
 from backend.timing import timed
 from backend.config import MAX_CHAT_HISTORY_MESSAGES, RUN_TIMEOUT_SECONDS
@@ -85,9 +86,10 @@ async def chat_stream_endpoint(payload: StreamChatRequest, request: Request) -> 
             history = []
             with timed("chat_stream.history_fetch"):
                 if db is not None:
-                    session_doc = await db["chat_sessions"].find_one({"session_id": payload.session_id})
-                    if session_doc and "messages" in session_doc:
-                        for m in session_doc["messages"]:
+                    session_doc = await ChatSessionDocument.find_one({"session_id": payload.session_id, "hotel_id": payload.hotel_id})
+                    session_data = document_dict(session_doc) if session_doc else None
+                    if session_data and "messages" in session_data:
+                        for m in session_data["messages"]:
                             role = "user" if m.get("role") == MessageRole.GUEST.value else "assistant"
                             history.append({"role": role, "content": m.get("content", "")})
                     history = history[-MAX_CHAT_HISTORY_MESSAGES:]

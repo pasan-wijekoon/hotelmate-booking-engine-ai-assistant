@@ -9,6 +9,7 @@ from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from backend.db.database import db_manager
+from backend.models.documents import AgentDocument, document_dict
 from backend.service.pms_hotel_service import fetch_logged_user_hotels
 from backend.service.agent_service import (
     get_specialized_agents_from_db,
@@ -98,7 +99,7 @@ def _store_tools(
 def _get_collection():
     if db_manager.db is None:
         raise HTTPException(status_code=503, detail="Database connection is not available.")
-    return db_manager.db["agents"]
+    return AgentDocument
 
 
 async def _reject_specialized_name_collision(
@@ -117,18 +118,19 @@ async def _reject_specialized_name_collision(
         "agent_type": "specialized",
     })
     try:
-        existing_agents = await cursor.to_list(length=100)
+        existing_agents = await cursor.limit(100).to_list()
     except (AttributeError, TypeError):
         existing_agents = cursor
     incoming_safe_name = safe_agent_name(name)
     for existing in existing_agents or []:
-        existing_id = str(existing.get("_id", ""))
+        existing_id = str(existing.id if isinstance(existing, AgentDocument) else existing.get("_id", ""))
         if exclude_agent_id is not None and existing_id == exclude_agent_id:
             continue
-        if safe_agent_name(str(existing.get("name", ""))) == incoming_safe_name:
+        existing_name = existing.name if isinstance(existing, AgentDocument) else str(existing.get("name", ""))
+        if safe_agent_name(existing_name) == incoming_safe_name:
             raise HTTPException(
                 status_code=409,
-                detail=f"Agent name '{name}' conflicts with existing specialized agent '{existing.get('name', '')}'.",
+                detail=f"Agent name '{name}' conflicts with existing specialized agent '{existing_name}'.",
             )
 
 
@@ -217,8 +219,9 @@ async def create_specialized_agent(
     # cannot leave behind a partially created agent.
     agent_id = __import__("uuid").uuid4().hex
     stored_tools = _store_tools(agent_id, payload.tools, "specialized", payload.name)
-    result = await collection.insert_one({**document, "tools": stored_tools})
-    document["_id"] = result.inserted_id
+    agent_doc = AgentDocument(**{**document, "tools": stored_tools})
+    await agent_doc.insert()
+    document["_id"] = agent_doc.id
     document["tools"] = stored_tools
     try:
         from backend.coordinator.coordinator_agent import _SPECIALIZED_CACHE
@@ -238,7 +241,9 @@ async def update_specialized_agent(agent_id: str, payload: UpdateSpecializedAgen
     except Exception as exc:
         raise HTTPException(status_code=404, detail="Agent not found.") from exc
     collection = _get_collection()
-    doc = await collection.find_one({"_id": oid, "agent_type": "specialized"})
+    doc = await collection.find_one({"id": oid, "agent_type": "specialized"})
+    if doc is not None:
+        doc = document_dict(doc)
     if not doc:
         raise HTTPException(status_code=404, detail="Agent not found.")
     hotel_id = doc.get("hotel_id")
@@ -263,7 +268,10 @@ async def update_specialized_agent(agent_id: str, payload: UpdateSpecializedAgen
                 / "specialized_agents" / _agent_folder_name(doc.get("name", "")))
     if _agent_folder_name(doc.get("name", "")) != _agent_folder_name(payload.name) and tool_dir.exists():
         shutil.rmtree(tool_dir)
-    await collection.update_one({"_id": oid}, {"$set": update})
+    agent_doc = await collection.find_one({"id": oid})
+    for key, value in update.items():
+        setattr(agent_doc, key, value)
+    await agent_doc.save()
     try:
         from backend.coordinator.coordinator_agent import _SPECIALIZED_CACHE
         _SPECIALIZED_CACHE.clear()
@@ -281,7 +289,8 @@ async def delete_specialized_agent(agent_id: str, authorization: str | None = He
     except Exception as exc:
         raise HTTPException(status_code=404, detail="Agent not found.") from exc
     collection = _get_collection()
-    doc = await collection.find_one({"_id": oid, "agent_type": "specialized"})
+    agent_doc = await collection.find_one({"id": oid, "agent_type": "specialized"})
+    doc = document_dict(agent_doc) if agent_doc is not None else None
     if not doc:
         raise HTTPException(status_code=404, detail="Agent not found.")
     if not any(h.get("hotelID") == doc.get("hotel_id") for h in hotels):
@@ -292,7 +301,7 @@ async def delete_specialized_agent(agent_id: str, authorization: str | None = He
         raise HTTPException(status_code=400, detail="Invalid agent tool directory.")
     if tool_dir.exists():
         shutil.rmtree(tool_dir)
-    await collection.delete_one({"_id": oid, "agent_type": "specialized"})
+    await agent_doc.delete()
     try:
         from backend.coordinator.coordinator_agent import _SPECIALIZED_CACHE
         _SPECIALIZED_CACHE.clear()

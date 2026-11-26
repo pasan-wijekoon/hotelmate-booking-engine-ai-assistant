@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 
 from backend.db.database import db_manager
 from backend.models.chatwidget_config import RecommendationChip
+from backend.models.documents import ChatWidgetConfigDocument, document_dict
 from backend.service.pms_hotel_service import fetch_logged_user_hotels
 
 router = APIRouter(prefix="/api/widget-config", tags=["Widget Configuration"])
@@ -100,8 +101,8 @@ def _get_db():
 
 
 async def _load_config(hotel_id: int) -> WidgetConfigPayload:
-    document = await _get_db()["chatwidget_config"].find_one({"hotel_id": hotel_id})
-    return WidgetConfigPayload.from_document(document)
+    document = await ChatWidgetConfigDocument.find_one({"hotel_id": hotel_id})
+    return WidgetConfigPayload.from_document(document_dict(document) if document else None)
 
 
 async def _require_hotel_access(hotel_id: int, authorization: str | None) -> None:
@@ -134,21 +135,13 @@ async def save_control_panel_widget_config(
 ) -> dict[str, object]:
     await _require_hotel_access(hotel_id, authorization)
     config = payload.model_dump()
-    await _get_db()["chatwidget_config"].update_one(
-        {"hotel_id": hotel_id},
-        {
-            "$set": {
-                "hotel_name": config["hotel_name"],
-                "logo_url": config["logo_url"],
-                "theme": {key: config[key] for key in COLOR_KEYS},
-                "greeting": config["greeting"],
-                "chips": [
-                    RecommendationChip(chip_text=chip, sort_order=index).model_dump()
-                    for index, chip in enumerate(config["chips"])
-                ],
-            },
-            "$setOnInsert": {"hotel_id": hotel_id},
-        },
-        upsert=True,
-    )
+    document = await ChatWidgetConfigDocument.find_one({"hotel_id": hotel_id})
+    if document is None:
+        document = ChatWidgetConfigDocument(hotel_id=hotel_id)
+    document.hotel_name = config["hotel_name"]
+    document.logo_url = config["logo_url"]
+    document.theme = {key: config[key] for key in COLOR_KEYS}
+    document.greeting = config["greeting"]
+    document.chips = [RecommendationChip(chip_text=chip, sort_order=index) for index, chip in enumerate(config["chips"])]
+    await document.save()
     return config

@@ -15,6 +15,8 @@ from backend.config import (
     OLLAMA_EMBEDDING_MODEL,
 )
 from backend.db.database import db_manager
+from backend.models.documents import HotelInformationDocument, document_dict
+from beanie.odm.queries.update import UpdateResponse
 from backend.rag.indexer import delete_source_vectors, index_source
 from backend.service.pms_hotel_service import fetch_logged_user_hotels
 
@@ -46,7 +48,7 @@ class SourceStatusUpdate(BaseModel):
 def _get_collection():
     if db_manager.db is None:
         raise HTTPException(status_code=503, detail="Database connection is not available.")
-    return db_manager.db["hotel_information"]
+    return HotelInformationDocument
 
 
 async def _require_hotel_access(hotel_id: int, authorization: str | None) -> None:
@@ -118,9 +120,8 @@ async def list_hotel_information_sources(
     authorization: str | None = Header(default=None),
 ) -> list[HotelInformationSource]:
     await _require_hotel_access(hotel_id, authorization)
-    cursor = _get_collection().find({"hotel_id": hotel_id}).sort("created_at", -1)
-    documents = await cursor.to_list(length=1000)
-    return [_serialize_source(document) for document in documents]
+    documents = await _get_collection().find({"hotel_id": hotel_id}).sort("-created_at").limit(1000).to_list()
+    return [_serialize_source(document_dict(document)) for document in documents]
 
 
 @router.patch("/{hotel_id}/sources/{source_id}", response_model=HotelInformationSource)
@@ -138,18 +139,16 @@ async def update_hotel_information_source_status(
     query = {"_id": ObjectId(source_id), "hotel_id": hotel_id}
     if payload.status == "draft":
         query["indexing.status"] = {"$ne": "indexing"}
-    result = await collection.update_one(
-        query,
+    document = await collection.find_one(query).update(
         {"$set": {
             "status": payload.status,
             "updated_at": datetime.now(timezone.utc),
             **({"indexing.status": "not_indexed"} if payload.status == "draft" else {}),
-        }},
-    )
-    if not result.matched_count:
+        }}).find_one(UpdateResponse.NEW_DOCUMENT)
+    if document is None:
         if payload.status == "draft":
             document = await collection.find_one({"_id": ObjectId(source_id), "hotel_id": hotel_id})
-            if document is not None and (document.get("indexing") or {}).get("status") == "indexing":
+            if document is not None and document.indexing.status == "indexing":
                 raise HTTPException(status_code=409, detail="This source is currently being indexed.")
         raise HTTPException(status_code=404, detail="Hotel information source not found.")
 
@@ -165,7 +164,7 @@ async def update_hotel_information_source_status(
                 status_code=500,
                 detail="Could not remove the source from the knowledge index.",
             ) from exc
-    return _serialize_source(document)
+    return _serialize_source(document_dict(document))
 
 
 @router.post("/{hotel_id}/sources/{source_id}/index", response_model=HotelInformationSource)
@@ -183,37 +182,27 @@ async def index_hotel_information_source(
     document = await collection.find_one(query)
     if document is None:
         raise HTTPException(status_code=404, detail="Hotel information source not found.")
-    if (document.get("indexing") or {}).get("status") == "indexing":
+    if document.indexing.status == "indexing":
         raise HTTPException(status_code=409, detail="This source is already being indexed.")
-    if document.get("status") != "approved":
+    if document.status != "approved":
         raise HTTPException(status_code=409, detail="Only approved sources can be indexed.")
 
-    file_path = _resolve_source_file(document.get("file") or {})
+    document_data = document_dict(document)
+    file_path = _resolve_source_file(document_data.get("file") or {})
     if not file_path.is_file():
-        await collection.update_one(
-            query,
-            {"$set": {
+        await document.update({"$set": {
                 "indexing.status": "failed",
                 "indexing.error": "The stored source file is missing. Re-upload it before indexing.",
                 "updated_at": datetime.now(timezone.utc),
-            }},
-        )
+            }})
         raise HTTPException(
             status_code=409,
             detail="The stored source file is missing. Re-upload it before indexing.",
         )
 
     now = datetime.now(timezone.utc)
-    claim = await collection.update_one(
-        {
-            **query,
-            "status": "approved",
-            "indexing.status": {"$ne": "indexing"},
-            "deleting": {"$ne": True},
-        },
-        {"$set": {"indexing.status": "indexing", "indexing.error": None, "updated_at": now}},
-    )
-    if not claim.matched_count:
+    claim = await collection.find_one({**query, "status": "approved", "indexing.status": {"$ne": "indexing"}, "deleting": {"$ne": True}}).update({"$set": {"indexing.status": "indexing", "indexing.error": None, "updated_at": now}}).find_one(UpdateResponse.NEW_DOCUMENT)
+    if claim is None:
         raise HTTPException(status_code=409, detail="This source is no longer available for indexing.")
 
     try:
@@ -222,51 +211,42 @@ async def index_hotel_information_source(
             file_path,
             hotel_id,
             source_id,
-            document["name"],
-            document["language"],
+            document.name,
+            document.language,
         )
     except FileNotFoundError as exc:
         detail = "The stored source file is missing. Re-upload it before indexing."
         logger.exception("Source file disappeared while indexing hotel information source %s", source_id)
-        await collection.update_one(
-            query,
-            {"$set": {
+        await document.update({"$set": {
                 "indexing.status": "failed",
                 "indexing.error": detail,
                 "updated_at": datetime.now(timezone.utc),
-            }},
-        )
+            }})
         raise HTTPException(status_code=409, detail=detail) from exc
     except Exception as exc:
         logger.exception("Could not index hotel information source %s", source_id)
-        await collection.update_one(
-            query,
-            {"$set": {
+        await document.update({"$set": {
                 "indexing.status": "failed",
                 "indexing.error": "Check the source file and local Ollama service, then retry.",
                 "updated_at": datetime.now(timezone.utc),
-            }},
-        )
+            }})
         raise HTTPException(
             status_code=502,
             detail="Could not index the source. Check the source file and local Ollama service, then retry.",
         ) from exc
 
-    await collection.update_one(
-        query,
-        {"$set": {
+    await document.update({"$set": {
             "indexing.status": "indexed",
             "indexing.chunk_count": chunk_count,
             "indexing.model": OLLAMA_EMBEDDING_MODEL,
             "indexing.indexed_at": datetime.now(timezone.utc),
             "indexing.error": None,
             "updated_at": datetime.now(timezone.utc),
-        }},
-    )
+        }})
     indexed_document = await collection.find_one(query)
     if indexed_document is None:
         raise HTTPException(status_code=404, detail="Hotel information source not found.")
-    return _serialize_source(indexed_document)
+    return _serialize_source(document_dict(indexed_document))
 
 
 @router.delete("/{hotel_id}/sources/{source_id}", status_code=204)
@@ -284,34 +264,24 @@ async def delete_hotel_information_source(
     document = await collection.find_one(query)
     if document is None:
         raise HTTPException(status_code=404, detail="Hotel information source not found.")
-    if (document.get("indexing") or {}).get("status") == "indexing":
+    if document.indexing.status == "indexing":
         raise HTTPException(status_code=409, detail="This source is currently being indexed.")
 
-    file_path = _resolve_source_file(document.get("file") or {})
+    file_path = _resolve_source_file(document_dict(document).get("file") or {})
 
-    claim = await collection.update_one(
-        {
-            **query,
-            "indexing.status": {"$ne": "indexing"},
-            "deleting": {"$ne": True},
-        },
-        {"$set": {"deleting": True, "updated_at": datetime.now(timezone.utc)}},
-    )
-    if not claim.matched_count:
+    claim = await collection.find_one({**query, "indexing.status": {"$ne": "indexing"}, "deleting": {"$ne": True}}).update({"$set": {"deleting": True, "updated_at": datetime.now(timezone.utc)}}).find_one(UpdateResponse.NEW_DOCUMENT)
+    if not claim:
         raise HTTPException(status_code=409, detail="This source is currently being indexed or deleted.")
     try:
         await asyncio.to_thread(delete_source_vectors, hotel_id, source_id)
         await asyncio.to_thread(file_path.unlink, missing_ok=True)
     except Exception as exc:
-        await collection.update_one(
-            {**query, "deleting": True},
-            {"$set": {"deleting": False, "updated_at": datetime.now(timezone.utc)}},
-        )
+        await claim.update({"$set": {"deleting": False, "updated_at": datetime.now(timezone.utc)}})
         logger.exception("Could not remove hotel information source data %s", source_id)
         raise HTTPException(status_code=500, detail="Could not delete the source and its indexed data.") from exc
 
-    result = await collection.delete_one({**query, "deleting": True})
-    if not result.deleted_count:
+    result = await claim.delete()
+    if result is None or not result.deleted_count:
         raise HTTPException(status_code=404, detail="Hotel information source not found.")
 
 
@@ -374,7 +344,8 @@ async def upload_hotel_information_source(
     try:
         await asyncio.to_thread(hotel_directory.mkdir, parents=True, exist_ok=True)
         await asyncio.to_thread(file_path.write_bytes, content)
-        await collection.insert_one(document)
+        model = HotelInformationDocument(**{**document, "_id": object_id})
+        await model.insert()
     except Exception as exc:
         try:
             await asyncio.to_thread(file_path.unlink, missing_ok=True)
