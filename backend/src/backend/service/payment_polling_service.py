@@ -91,15 +91,15 @@ class PaymentPollingService:
             if status == "paid":
                 # 1. Update state to paid
                 doc = await self.state_service.get_or_create(hotel_id, session_id)
-                await self.state_service.update_booking_flow(
+                await self.state_service.apply_booking_updates(
                     hotel_id=hotel_id,
                     session_id=session_id,
-                    expected_version=doc.get("version", 1),
                     updates={
                         "step": "paid",
                         "payment_status": "paid",
                     },
                     writer_name="payment",
+                    max_retries=3,
                 )
 
                 # 2. Confirm tentative booking in PMS (with retry budget)
@@ -112,39 +112,39 @@ class PaymentPollingService:
 
                 doc = await self.state_service.get_or_create(hotel_id, session_id)
                 if confirmed:
-                    await self.state_service.update_booking_flow(
+                    await self.state_service.apply_booking_updates(
                         hotel_id=hotel_id,
                         session_id=session_id,
-                        expected_version=doc.get("version", 1),
                         updates={
                             "step": "booked",
                             "recovery_status": "none",
                         },
                         writer_name="payment",
+                        max_retries=3,
                     )
                     return {"success": True, "status": "booked"}
                 else:
-                    await self.state_service.update_booking_flow(
+                    await self.state_service.apply_booking_updates(
                         hotel_id=hotel_id,
                         session_id=session_id,
-                        expected_version=doc.get("version", 1),
                         updates={
                             "recovery_status": "paid_not_confirmed",
                         },
                         writer_name="payment",
+                        max_retries=3,
                     )
                     return {"success": False, "status": "paid_not_confirmed"}
 
             if status == "failed":
                 doc = await self.state_service.get_or_create(hotel_id, session_id)
-                await self.state_service.update_booking_flow(
+                await self.state_service.apply_booking_updates(
                     hotel_id=hotel_id,
                     session_id=session_id,
-                    expected_version=doc.get("version", 1),
                     updates={
                         "payment_status": "failed",
                     },
                     writer_name="payment",
+                    max_retries=3,
                 )
                 return {"success": False, "status": "payment_failed"}
 
@@ -152,14 +152,14 @@ class PaymentPollingService:
         doc = await self.state_service.get_or_create(hotel_id, session_id)
         current_flow = doc.get("booking_flow") or {}
         if current_flow.get("payment_status") != "paid":
-            await self.state_service.update_booking_flow(
+            await self.state_service.apply_booking_updates(
                 hotel_id=hotel_id,
                 session_id=session_id,
-                expected_version=doc.get("version", 1),
                 updates={
                     "recovery_status": "unpaid_tentative",
                 },
                 writer_name="payment",
+                max_retries=3,
             )
         return {"success": False, "status": "timed_out"}
 

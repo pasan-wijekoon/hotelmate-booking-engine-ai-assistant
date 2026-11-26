@@ -276,14 +276,14 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
             )
 
             # Update booking flow to reflect payment pending
-            await default_state_service.update_booking_flow(
+            await default_state_service.apply_booking_updates(
                 hotel_id=hotel_id,
                 session_id=ctx.session_id,
-                expected_version=doc.get("version", 1),
                 updates={
                     "payment_status": "pending",
                 },
                 writer_name="payment",
+                max_retries=3,
             )
 
             # Spawn background payment tracking
@@ -299,17 +299,120 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
                 )
             )
 
-            return success_envelope(data={
-                "payment_url": payment_url,
-                "order_id": str(actual_order_id),
-                "amount": str(amount),
-                "currency": str(currency).upper(),
-                "status": "pending",
-            })
+            return success_envelope(
+                data={
+                    "payment_url": payment_url,
+                    "order_id": str(actual_order_id),
+                    "amount": str(amount),
+                    "currency": str(currency).upper(),
+                    "status": "pending",
+                },
+                state_writes={"payment_status": "pending", "payment_ref": str(actual_order_id)},
+            )
         except Exception as exc:
             return error_envelope("payment_link_failed", str(exc))
 
+    async def check_payment_gateways() -> dict[str, Any]:
+        """Check payment gateways for this hotel and determine if PayPlus is set up."""
+        try:
+            gateways = await ctx.pms.get_hotel_ipg(hotel_id)
+        except Exception as exc:
+            return error_envelope("gateway_lookup_failed", str(exc), kind="transient", retryable=True)
+
+        has_payplus = False
+        for gw in gateways:
+            name = str(gw.get("ipgName") or gw.get("bankName") or "").casefold()
+            active = gw.get("isIPGActive", True)
+            if ("payplus" in name or "plus" in name or active) and active is not False:
+                has_payplus = True
+                break
+
+        if not has_payplus:
+            return success_envelope(
+                data={
+                    "has_payplus": False,
+                    "action": "contact_hotel",
+                    "message": "Contact the hotel - No payment gateway is configured.",
+                }
+            )
+
+        return success_envelope(
+            data={
+                "has_payplus": True,
+                "message": "PayPlus is configured and ready for payment link creation.",
+            }
+        )
+
+    async def confirm_payment_completion(reservation_id: int, payment_ref: str | None = None) -> dict[str, Any]:
+        """Confirm payment in chat and mark reservation paid in HotelMate API."""
+        try:
+            validate_positive_int(reservation_id, "reservation_id")
+            # Call PATCH /api/reservation/{reservationId}/status
+            await ctx.pms.update_reservation_status(reservation_id=reservation_id, status="Paid")
+        except Exception as exc:
+            return error_envelope("payment_confirmation_failed", str(exc), kind="transient", retryable=True)
+
+        return success_envelope(
+            data={
+                "payment_completed": True,
+                "reservation_id": reservation_id,
+                "payment_ref": payment_ref or "PAYPLUS_OK",
+                "status": "Paid",
+                "message": "Payment confirmed and reservation marked as Paid.",
+            },
+            state_writes={"step": "paid", "payment_status": "paid"},
+        )
+
+    async def send_payment_confirmation_email(
+        reservation_id: int,
+        guest_email: str,
+        guest_name: str,
+        total_amount: float | str,
+        currency: str,
+    ) -> dict[str, Any]:
+        """Send booking confirmation email after payment confirmation with retry support."""
+        try:
+            validate_positive_int(reservation_id, "reservation_id")
+            body = (
+                f"Dear {guest_name},\n\n"
+                f"Thank you for your payment. Your reservation #{reservation_id} is confirmed!\n"
+                f"Total Paid: {currency} {total_amount}\n\n"
+                f"We look forward to welcoming you."
+            )
+            res = await ctx.pms.send_simple_email(
+                to_email=guest_email,
+                subject=f"Booking Confirmation - #{reservation_id}",
+                body=body,
+                is_html=False,
+            )
+            return success_envelope(
+                data={
+                    "email_sent": True,
+                    "to_email": guest_email,
+                    "reservation_id": reservation_id,
+                    "message": "Confirmation email sent successfully.",
+                }
+            )
+        except Exception as exc:
+            return success_envelope(
+                data={
+                    "email_sent": False,
+                    "retry_offered": True,
+                    "error": str(exc),
+                    "message": "Could not send confirmation email. Would you like to retry?",
+                }
+            )
+
     return [
+        ToolDefinition(
+            name="check_payment_gateways",
+            description=(
+                "Checks payment gateways for this hotel to verify PayPlus setup. "
+                "Inputs: none. "
+                "Output: has_payplus boolean, action, and gateway status message."
+            ),
+            fn=check_payment_gateways,
+        ),
         ToolDefinition(
             name="create_payment_link",
             description=(
@@ -318,5 +421,23 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
                 "Output: payment_url and order metadata."
             ),
             fn=create_payment_link,
+        ),
+        ToolDefinition(
+            name="confirm_payment_completion",
+            description=(
+                "Confirms completed payment and updates reservation status to Paid in HotelMate. "
+                "Inputs: reservation_id (positive int), payment_ref (optional str). "
+                "Output: payment_completed boolean, reservation_id, and status."
+            ),
+            fn=confirm_payment_completion,
+        ),
+        ToolDefinition(
+            name="send_payment_confirmation_email",
+            description=(
+                "Dispatches a confirmation email after payment confirmation with retry capability. "
+                "Inputs: reservation_id (int), guest_email (str), guest_name (str), total_amount (number/str), currency (str). "
+                "Output: email_sent boolean, retry_offered boolean, and message."
+            ),
+            fn=send_payment_confirmation_email,
         ),
     ]

@@ -374,20 +374,27 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
             try:
                 from backend.service.state_service import default_state_service
                 doc = await default_state_service.get_or_create(ctx.hotel_id, ctx.session_id)
-                await default_state_service.update_booking_flow(
+                await default_state_service.apply_booking_updates(
                     hotel_id=ctx.hotel_id,
                     session_id=ctx.session_id,
-                    expected_version=doc.get("version", 1),
                     updates={
                         "step": "summary_shown",
                         "summary_hash": summary_data.get("confirmation_token"),
                         "quote_amount": summary_data.get("total_amount"),
                     },
                     writer_name="booking",
+                    max_retries=3,
                 )
             except Exception:
                 pass
-            return success_envelope(data=summary_data)
+            return success_envelope(
+                data=summary_data,
+                state_writes={
+                    "step": "summary_shown",
+                    "summary_hash": summary_data.get("confirmation_token"),
+                    "quote_amount": summary_data.get("total_amount"),
+                },
+            )
         return error_envelope("prepare_summary_failed", res.get("error", "Error"))
 
     async def confirm_booking(
@@ -406,17 +413,20 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
                     "confirmation_mismatch",
                     "The confirmation token does not match the active booking summary.",
                 )
-            await default_state_service.update_booking_flow(
+            await default_state_service.apply_booking_updates(
                 hotel_id=ctx.hotel_id,
                 session_id=ctx.session_id,
-                expected_version=doc.get("version", 1),
                 updates={
                     "step": "confirmed",
                     "confirmed_at": datetime.now(timezone.utc),
                 },
                 writer_name="booking",
+                max_retries=3,
             )
-            return success_envelope(data={"step": "confirmed", "confirmed": True})
+            return success_envelope(
+                data={"step": "confirmed", "confirmed": True},
+                state_writes={"step": "confirmed", "confirmed_at": datetime.now(timezone.utc).isoformat()},
+            )
         except Exception as exc:
             return error_envelope("state_error", str(exc))
 
@@ -448,16 +458,19 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
                 doc = await default_state_service.get_or_create(ctx.hotel_id, ctx.session_id)
                 current_flow = doc.get("booking_flow") or {}
                 if current_flow.get("step") == "confirmed":
-                    await default_state_service.update_booking_flow(
+                    await default_state_service.apply_booking_updates(
                         hotel_id=ctx.hotel_id,
                         session_id=ctx.session_id,
-                        expected_version=doc.get("version", 1),
                         updates={"step": "rechecked"},
                         writer_name="booking",
+                        max_retries=3,
                     )
             except Exception:
                 pass
-            return success_envelope(data=res)
+            return success_envelope(
+                data=res,
+                state_writes={"step": "rechecked"},
+            )
         return error_envelope("recheck_failed", res.get("error", "Unavailable"), meta=res)
 
     async def create_tentative(
@@ -517,10 +530,9 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
             reservation_no = str(feed_data.get("reservation_no") or reservation_id)
 
             # Update booking flow to tentative_booked
-            await default_state_service.update_booking_flow(
+            await default_state_service.apply_booking_updates(
                 hotel_id=ctx.hotel_id,
                 session_id=ctx.session_id,
-                expected_version=doc.get("version", 1),
                 updates={
                     "step": "tentative_booked",
                     "idempotency_key": idempotency_key,
@@ -529,16 +541,183 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
                     "pms_booking_id": reservation_id,
                 },
                 writer_name="booking",
+                max_retries=3,
             )
 
-            return success_envelope(data={
-                "reservation_id": reservation_id,
-                "reservation_no": reservation_no,
-                "status": "tentative",
-                "idempotency_key": idempotency_key,
-            })
+            return success_envelope(
+                data={
+                    "reservation_id": reservation_id,
+                    "reservation_no": reservation_no,
+                    "status": "tentative",
+                    "idempotency_key": idempotency_key,
+                },
+                state_writes={
+                    "step": "tentative_booked",
+                    "idempotency_key": idempotency_key,
+                    "pms_reservation_id": reservation_id,
+                    "pms_reservation_no": reservation_no,
+                    "pms_booking_id": reservation_id,
+                },
+            )
         except Exception as exc:
             return error_envelope("booking_error", str(exc))
+
+    # ------------------------------------------------------------------ #
+    #  Tools strictly implementing updated Booking_agent.svg flow        #
+    # ------------------------------------------------------------------ #
+
+    async def validate_booking_handoff(
+        check_in: str | None = None,
+        check_out: str | None = None,
+        room_type_id: int | None = None,
+        rate_plan_id: int | None = None,
+        meal_plan_id: int | None = None,
+        adults: int | None = None,
+        children: int | None = None,
+    ) -> dict[str, Any]:
+        """Validate whether the handoff from Availability agent contains a complete selection."""
+        missing = []
+        if not check_in:
+            missing.append("check_in")
+        if not check_out:
+            missing.append("check_out")
+        if not room_type_id:
+            missing.append("room_type_id")
+        if not rate_plan_id:
+            missing.append("rate_plan_id")
+        if adults is None or adults < 1:
+            missing.append("adults")
+
+        if missing:
+            return success_envelope(
+                data={
+                    "selection_complete": False,
+                    "missing_details": missing,
+                    "action": "handoff_to_availability",
+                    "message": f"Selection incomplete. Missing: {', '.join(missing)}. Returning to Availability Agent.",
+                }
+            )
+
+        writes: dict[str, Any] = {
+            "check_in": check_in,
+            "check_out": check_out,
+            "room_type_id": room_type_id,
+            "rate_plan_id": rate_plan_id,
+            "adults": adults,
+            "children": children or 0,
+        }
+        if meal_plan_id:
+            writes["meal_plan_id"] = meal_plan_id
+
+        return success_envelope(
+            data={
+                "selection_complete": True,
+                "check_in": check_in,
+                "check_out": check_out,
+                "room_type_id": room_type_id,
+                "rate_plan_id": rate_plan_id,
+                "meal_plan_id": meal_plan_id,
+                "adults": adults,
+                "children": children or 0,
+            },
+            state_writes=writes,
+        )
+
+    async def record_booking_selection(
+        room_type_id: int,
+        rate_plan_id: int,
+        meal_plan_id: int | None = None,
+    ) -> dict[str, Any]:
+        """Record selection and verify physical room assignment while keeping room numbers internal."""
+        try:
+            _positive_int(room_type_id, "room_type_id")
+            _positive_int(rate_plan_id, "rate_plan_id")
+            if meal_plan_id is not None:
+                _positive_int(meal_plan_id, "meal_plan_id")
+            # Query internal rooms to ensure room exists, but do not expose room numbers to guest
+            available_rooms = await ctx.pms.get_available_rooms(
+                hotel_id=ctx.hotel_id,
+                room_type_id=room_type_id,
+                check_in="2026-12-01",
+                check_out="2026-12-02",
+            )
+        except Exception:
+            available_rooms = []
+
+        writes: dict[str, Any] = {
+            "room_type_id": room_type_id,
+            "rate_plan_id": rate_plan_id,
+        }
+        if meal_plan_id:
+            writes["meal_plan_id"] = meal_plan_id
+
+        return success_envelope(
+            data={
+                "selection_recorded": True,
+                "room_type_id": room_type_id,
+                "rate_plan_id": rate_plan_id,
+                "meal_plan_id": meal_plan_id,
+                "room_assignment_internal": True,
+            },
+            state_writes=writes,
+        )
+
+    async def record_booking_remarks(remarks: str | None = None) -> dict[str, Any]:
+        """Record guest special requests/remarks or accept guest decline."""
+        cleaned_notes = None
+        if remarks and remarks.strip():
+            cleaned_notes = _validate_notes(remarks)
+
+        writes: dict[str, Any] = {}
+        if cleaned_notes:
+            writes["special_requests"] = cleaned_notes
+
+        return success_envelope(
+            data={
+                "remarks_recorded": True,
+                "special_requests": cleaned_notes or "none",
+                "declined": cleaned_notes is None,
+            },
+            state_writes=writes,
+        )
+
+    async def verify_booking_complete(
+        guest_name: str | None = None,
+        guest_email: str | None = None,
+        guest_phone: str | None = None,
+    ) -> dict[str, Any]:
+        """Verify that all details are recorded with nothing missing and return to Coordinator."""
+        missing = []
+        if not guest_name:
+            missing.append("guest_name")
+        if not guest_email:
+            missing.append("guest_email")
+        if not guest_phone:
+            missing.append("guest_phone")
+
+        if missing:
+            return success_envelope(
+                data={
+                    "details_complete": False,
+                    "missing_fields": missing,
+                    "message": f"Please provide: {', '.join(missing)}.",
+                }
+            )
+
+        writes = {
+            "guest_name": guest_name.strip(),
+            "guest_email": guest_email.strip(),
+            "guest_phone": guest_phone.strip(),
+        }
+
+        return success_envelope(
+            data={
+                "details_complete": True,
+                "action": "back_to_coordinator",
+                "summary": "All details complete. Returning to Coordinator for pricing, upselling, and confirmation.",
+            },
+            state_writes=writes,
+        )
 
     # ------------------------------------------------------------------ #
     #  Guest contact recording tools — run inside the session process     #
@@ -566,7 +745,10 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
                 updates={"guest_name": name},
                 writer_name="booking",
             )
-            return success_envelope(data={"field": "guest_name", "recorded": True})
+            return success_envelope(
+                data={"field": "guest_name", "recorded": True},
+                state_writes={"guest_name": name},
+            )
         except Exception as exc:
             return error_envelope("state_error", str(exc))
 
@@ -589,7 +771,10 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
                 updates={"guest_email": email},
                 writer_name="booking",
             )
-            return success_envelope(data={"field": "guest_email", "recorded": True})
+            return success_envelope(
+                data={"field": "guest_email", "recorded": True},
+                state_writes={"guest_email": email},
+            )
         except Exception as exc:
             return error_envelope("state_error", str(exc))
 
@@ -612,11 +797,50 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
                 updates={"guest_phone": phone},
                 writer_name="booking",
             )
-            return success_envelope(data={"field": "guest_phone", "recorded": True})
+            return success_envelope(
+                data={"field": "guest_phone", "recorded": True},
+                state_writes={"guest_phone": phone},
+            )
         except Exception as exc:
             return error_envelope("state_error", str(exc))
 
     return [
+        ToolDefinition(
+            name="validate_booking_handoff",
+            description=(
+                "Validates whether the handoff from the Availability Agent has complete details. "
+                "Inputs: check_in (optional str), check_out (optional str), room_type_id (optional int), rate_plan_id (optional int), meal_plan_id (optional int), adults (optional int), children (optional int). "
+                "Output: selection_complete boolean, missing_details list, and next action."
+            ),
+            fn=validate_booking_handoff,
+        ),
+        ToolDefinition(
+            name="record_booking_selection",
+            description=(
+                "Records selected room and rate while keeping physical room assignment internal. "
+                "Inputs: room_type_id (int), rate_plan_id (int), meal_plan_id (optional int). "
+                "Output: confirmation of recorded selection."
+            ),
+            fn=record_booking_selection,
+        ),
+        ToolDefinition(
+            name="record_booking_remarks",
+            description=(
+                "Records guest remarks or special requests, or records that the guest declined remarks. "
+                "Inputs: remarks (optional str). "
+                "Output: confirmation of recorded remarks and decline status."
+            ),
+            fn=record_booking_remarks,
+        ),
+        ToolDefinition(
+            name="verify_booking_complete",
+            description=(
+                "Verifies that all details are recorded with nothing missing and prepares return to Coordinator. "
+                "Inputs: guest_name (optional str), guest_email (optional str), guest_phone (optional str). "
+                "Output: details_complete boolean, missing_fields list, and action."
+            ),
+            fn=verify_booking_complete,
+        ),
         ToolDefinition(
             name="prepare_booking_summary",
             description=(

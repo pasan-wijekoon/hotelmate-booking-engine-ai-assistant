@@ -20,7 +20,7 @@ def _parse_iso_date(value: str, field_name: str) -> date:
         raise ValueError(f"{field_name} is required.")
     raw = value.strip()
     try:
-        return date.fromisoformat(raw[:10])
+        return date.fromisoformat(raw)
     except ValueError:
         try:
             return datetime.fromisoformat(raw.replace("Z", "+00:00")).date()
@@ -202,9 +202,13 @@ async def fetch_rate_plan_availability(
 
     params: dict[str, Any] = {}
     if start_date is not None:
-        params["startDate"] = _parse_iso_date(start_date, "start_date").isoformat()
+        params["startDate"] = (
+            f"{_parse_iso_date(start_date, 'start_date').isoformat()}T00:00:00"
+        )
     if end_date is not None:
-        params["endDate"] = _parse_iso_date(end_date, "end_date").isoformat()
+        params["endDate"] = (
+            f"{_parse_iso_date(end_date, 'end_date').isoformat()}T00:00:00"
+        )
     if rate_code_id is not None:
         params["rateCodeId"] = rate_code_id
     if search is not None:
@@ -228,6 +232,108 @@ async def fetch_rate_plan_availability(
             "HotelMate PMS returned malformed rate-plan availability data."
         )
     return payload
+
+
+async def check_hotel_rate_plan_availability(
+    hotel_id: int,
+    start_date: str,
+    end_date: str,
+    room_type_id: int,
+    adults: int,
+    children: int,
+) -> dict[str, Any]:
+    """Verify that one rate plan covers every night for the selected room type."""
+    try:
+        _validate_positive_id(hotel_id, "hotel_id")
+        _validate_positive_id(room_type_id, "room_type_id")
+        _validate_positive_id(adults, "adults")
+        if isinstance(children, bool) or not isinstance(children, int) or children < 0:
+            raise ValueError("children must be a non-negative integer.")
+        start = _parse_iso_date(start_date, "start_date")
+        end = _parse_iso_date(end_date, "end_date")
+        if end <= start:
+            raise ValueError("end_date must be after start_date.")
+    except ValueError as exc:
+        return {"success": False, "error": str(exc), "available": False}
+
+    try:
+        rows = await fetch_rate_plan_availability(
+            hotel_id,
+            start_date=start.isoformat(),
+            end_date=end.isoformat(),
+        )
+    except (PMSRatePlanError, ValueError) as exc:
+        return {"success": False, "error": str(exc), "available": False}
+
+    nights = [
+        date.fromordinal(start.toordinal() + offset)
+        for offset in range((end - start).days)
+    ]
+    plans_by_night: dict[date, set[int]] = {night: set() for night in nights}
+    plan_rows: dict[int, list[dict[str, Any]]] = {}
+    try:
+        for row in rows:
+            room_id = row.get("roomTypeID")
+            if isinstance(room_id, bool) or not isinstance(room_id, int) or room_id <= 0:
+                raise ValueError("PMS returned a rate without a valid room type ID.")
+            if room_id != room_type_id:
+                continue
+
+            rate_plan_id = (
+                row.get("hotelRatePlanID")
+                or row.get("ratePlanID")
+                or row.get("rateCodeId")
+            )
+            if (
+                isinstance(rate_plan_id, bool)
+                or not isinstance(rate_plan_id, int)
+                or rate_plan_id <= 0
+            ):
+                raise ValueError("PMS returned a rate without a valid rate plan ID.")
+            rate_date_value = row.get("rateDate")
+            if not isinstance(rate_date_value, str):
+                raise ValueError("PMS returned a rate without a valid rate date.")
+            rate_date = _parse_iso_date(rate_date_value, "rateDate")
+            if rate_date not in plans_by_night:
+                continue
+
+            plans_by_night[rate_date].add(rate_plan_id)
+            plan_rows.setdefault(rate_plan_id, []).append(row)
+    except ValueError as exc:
+        return {"success": False, "error": str(exc), "available": False}
+
+    if not nights:
+        return {"success": False, "error": "The stay must include at least one night.", "available": False}
+
+    common_plan_ids = set.intersection(*(plans_by_night[night] for night in nights))
+    missing_dates = [
+        night.isoformat() for night in nights if not plans_by_night[night]
+    ]
+    available_plans = [
+        _public_rate_plan(row)
+        for plan_id in sorted(common_plan_ids)
+        for row in sorted(
+            plan_rows[plan_id],
+            key=lambda item: _parse_iso_date(item["rateDate"], "rateDate"),
+        )
+    ]
+    return {
+        "success": True,
+        "available": bool(common_plan_ids),
+        "reason": None if common_plan_ids else "no_rate_plan_covers_entire_stay",
+        "stay": {
+            "check_in": start.isoformat(),
+            "check_out": end.isoformat(),
+            "nights": len(nights),
+        },
+        "room_type_id": room_type_id,
+        "adults": adults,
+        "children": children,
+        "rate_plan_ids": sorted(common_plan_ids),
+        "rate_plans": available_plans,
+        "count": len(common_plan_ids),
+        "missing_dates": missing_dates,
+    }
 
 
 async def calculate_hotel_rate(
@@ -409,6 +515,26 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
             return success_envelope(data=res)
         return error_envelope("rate_plans_error", res.get("error", "Error"), meta=res)
 
+    async def check_rate_availability(
+        start_date: str,
+        end_date: str,
+        room_type_id: int,
+        adults: int,
+        children: int,
+    ) -> dict[str, Any]:
+        """Check room-specific rate coverage for every night of the stay."""
+        res = await check_hotel_rate_plan_availability(
+            hotel_id=hotel_id,
+            start_date=start_date,
+            end_date=end_date,
+            room_type_id=room_type_id,
+            adults=adults,
+            children=children,
+        )
+        if res.get("success"):
+            return success_envelope(data=res)
+        return error_envelope("rate_availability_error", res.get("error", "Error"), meta=res)
+
     async def calculate_rate(
         rate_plan_id: int,
         currency_code: str | None = None,
@@ -437,7 +563,17 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
         """Validate and select a rate plan for the booking."""
         res = await select_hotel_rate_plan(hotel_id=hotel_id, rate_plan_id=rate_plan_id)
         if res.get("success"):
-            return success_envelope(data=res)
+            writes = {"rate_plan_id": rate_plan_id}
+            selected = res.get("selected")
+            if isinstance(selected, dict):
+                for field in ("residency", "country"):
+                    value = selected.get(field)
+                    if isinstance(value, str) and value:
+                        writes[field] = value
+            return success_envelope(
+                data=res,
+                state_writes=writes,
+            )
         return error_envelope("select_rate_plan_error", res.get("error", "Error"), meta=res)
 
     async def remove_rate_plan(rate_plan_id: int) -> dict[str, Any]:
@@ -447,7 +583,133 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
             return success_envelope(data=res)
         return error_envelope("remove_rate_plan_error", res.get("error", "Error"), meta=res)
 
+    async def find_room_types_with_rateplans(
+        check_in: str,
+        check_out: str,
+        adults: int,
+        children: int,
+        country: str | None = None,
+    ) -> dict[str, Any]:
+        """Phase 1: Finds rateplans per room for the stay dates and returns room types with rateplans."""
+        try:
+            cin = _parse_iso_date(check_in, "check_in")
+            cout = _parse_iso_date(check_out, "check_out")
+            validate_positive_int(adults, "adults")
+            validate_non_negative_int(children, "children")
+            rate_plans = await ctx.pms.get_hotel_rateplans_availability(
+                hotel_id=hotel_id,
+                start_date=cin.isoformat(),
+                end_date=cout.isoformat(),
+            )
+            room_types = await ctx.pms.get_hotel_room_types(hotel_id)
+        except Exception as exc:
+            return error_envelope("rateplans_fetch_failed", str(exc), kind="transient", retryable=True)
+
+        rooms_with_rates: dict[int, list[dict[str, Any]]] = {}
+        for rp in rate_plans:
+            rt_id = rp.get("roomTypeID") or rp.get("roomTypeId")
+            if rt_id:
+                rooms_with_rates.setdefault(rt_id, []).append(rp)
+
+        matching_rooms = []
+        for rt in room_types:
+            rt_id = rt.get("hotelRoomTypeID") or rt.get("roomTypeID")
+            if not rt_id or rt_id not in rooms_with_rates:
+                continue
+            matching_rooms.append({
+                "room_type_id": rt_id,
+                "name": rt.get("roomType") or rt.get("name") or f"Room Type {rt_id}",
+                "rate_plan_count": len(rooms_with_rates[rt_id]),
+                "adult_space": rt.get("adultSpace") or 2,
+                "child_space": rt.get("childSpace") or 0,
+            })
+
+        return success_envelope(
+            data={
+                "room_types": matching_rooms,
+                "count": len(matching_rooms),
+                "check_in": cin.isoformat(),
+                "check_out": cout.isoformat(),
+            }
+        )
+
+    async def find_available_rateplans(
+        room_type_id: int,
+        check_in: str,
+        check_out: str,
+        adults: int,
+        children: int,
+        country: str | None = None,
+    ) -> dict[str, Any]:
+        """Phase 2: Finds available rateplans for the selected room type and stay dates."""
+        try:
+            validate_positive_int(room_type_id, "room_type_id")
+            cin = _parse_iso_date(check_in, "check_in")
+            cout = _parse_iso_date(check_out, "check_out")
+            validate_positive_int(adults, "adults")
+            validate_non_negative_int(children, "children")
+            rates = await ctx.pms.get_hotel_rateplans_availability(
+                hotel_id=hotel_id,
+                start_date=cin.isoformat(),
+                end_date=cout.isoformat(),
+            )
+        except Exception as exc:
+            return error_envelope("rateplans_fetch_failed", str(exc), kind="transient", retryable=True)
+
+        room_rates = [
+            r for r in rates
+            if (r.get("roomTypeID") or r.get("roomTypeId")) == room_type_id
+        ] or rates
+
+        rate_options = []
+        for r in room_rates:
+            r_id = r.get("hotelRatePlanID") or r.get("ratePlanID") or r.get("recordID")
+            r_name = r.get("rateCode") or r.get("name") or f"Rate Plan {r_id}"
+            rate_options.append({
+                "rate_plan_id": r_id,
+                "name": r_name,
+                "default_rate": r.get("defaultRate") or r.get("pax1") or 100.0,
+                "room_type_id": room_type_id,
+            })
+
+        return success_envelope(
+            data={
+                "room_type_id": room_type_id,
+                "rate_plans": rate_options,
+                "count": len(rate_options),
+                "check_in": cin.isoformat(),
+                "check_out": cout.isoformat(),
+            }
+        )
+
     return [
+        ToolDefinition(
+            name="find_room_types_with_rateplans",
+            description=(
+                "Phase 1: Finds rateplans per room for stay dates and returns only room types that have rateplans. "
+                "Inputs: check_in (ISO date), check_out (ISO date), adults (int>=1), children (int>=0), country (optional str). "
+                "Output: room_types list with room_type_id, name, and rate_plan_count."
+            ),
+            fn=find_room_types_with_rateplans,
+        ),
+        ToolDefinition(
+            name="find_available_rateplans",
+            description=(
+                "Phase 2: Finds available rateplans for the selected room type and stay dates. "
+                "Inputs: room_type_id (positive int), check_in (ISO date), check_out (ISO date), adults (int>=1), children (int>=0), country (optional str). "
+                "Output: rate_plans list with rate_plan_id, name, default_rate, and count."
+            ),
+            fn=find_available_rateplans,
+        ),
+        ToolDefinition(
+            name="check_rate_plan_availability",
+            description=(
+                "Verifies live rate-plan coverage for the selected room and every night of the stay. "
+                "Inputs: start_date (ISO date), end_date (ISO date), room_type_id (positive int), adults (int>=1), children (int>=0). "
+                "Output: available boolean, covered rate_plan_ids, and missing dates."
+            ),
+            fn=check_rate_availability,
+        ),
         ToolDefinition(
             name="offer_rate_plans",
             description=(

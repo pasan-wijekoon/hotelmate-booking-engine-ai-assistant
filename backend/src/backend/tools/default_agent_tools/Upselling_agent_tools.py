@@ -162,17 +162,112 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
         """Validate and select a package."""
         res = await select_hotel_package(hotel_id=hotel_id, package_id=package_id)
         if res.get("success"):
-            return success_envelope(data=res)
+            return success_envelope(
+                data=res,
+                state_writes={"selected_package_ids": [package_id]},
+            )
         return error_envelope("select_package_error", res.get("error", "Error"), meta=res)
 
     async def remove_package(package_id: int) -> dict[str, Any]:
         """Remove a selected package."""
         res = await remove_hotel_package(package_id=package_id)
         if res.get("success"):
-            return success_envelope(data=res)
+            return success_envelope(
+                data=res,
+                state_writes={"selected_package_ids": []},
+            )
         return error_envelope("remove_package_error", res.get("error", "Error"), meta=res)
 
+    async def load_hotel_packages(package_type: str | None = None) -> dict[str, Any]:
+        """Load packages for the hotel strictly via GET /api/package."""
+        try:
+            packages = await ctx.pms.get_packages(hotel_id=hotel_id, package_type=package_type)
+            clean_packages = []
+            for p in packages:
+                p_id = p.get("packageID") or p.get("packageId")
+                clean_packages.append({
+                    "package_id": p_id,
+                    "code": p.get("packageCode") or f"PKG_{p_id}",
+                    "name": p.get("description") or p.get("packageCode") or "Package",
+                    "package_type": p.get("packageType"),
+                    "price": p.get("price") or 0.0,
+                    "currency_code": p.get("currencyCode") or "USD",
+                })
+            return success_envelope(
+                data={"packages": clean_packages, "count": len(clean_packages)},
+            )
+        except Exception as exc:
+            return error_envelope("load_packages_error", str(exc), kind="transient", retryable=True)
+
+    async def validate_and_record_packages(selections: list[str]) -> dict[str, Any]:
+        """Validate selections by package name or code and save selected_packages to session."""
+        try:
+            packages = await ctx.pms.get_packages(hotel_id=hotel_id)
+        except Exception as exc:
+            return error_envelope("load_packages_error", str(exc), kind="transient", retryable=True)
+
+        if not selections:
+            return success_envelope(
+                data={"selected_package_ids": [], "declined": True, "count": 0},
+                state_writes={"selected_package_ids": []},
+            )
+
+        matched_ids: list[int] = []
+        unrecognized: list[str] = []
+
+        for item in selections:
+            item_str = str(item).strip().casefold()
+            match = next(
+                (
+                    p for p in packages
+                    if str(p.get("packageID") or "").casefold() == item_str
+                    or str(p.get("packageCode") or "").casefold() == item_str
+                    or str(p.get("description") or "").casefold() == item_str
+                    or item_str in str(p.get("description") or "").casefold()
+                ),
+                None,
+            )
+            if match:
+                p_id = match.get("packageID") or match.get("packageId")
+                if p_id and p_id not in matched_ids:
+                    matched_ids.append(p_id)
+            else:
+                unrecognized.append(item)
+
+        if unrecognized:
+            return success_envelope(
+                data={
+                    "valid": False,
+                    "unrecognized": unrecognized,
+                    "matched_ids": matched_ids,
+                    "message": f"Package(s) not recognised: {', '.join(unrecognized)}. Please pick by name or code.",
+                }
+            )
+
+        return success_envelope(
+            data={"valid": True, "selected_package_ids": matched_ids, "count": len(matched_ids)},
+            state_writes={"selected_package_ids": matched_ids},
+        )
+
     return [
+        ToolDefinition(
+            name="load_hotel_packages",
+            description=(
+                "Loads active packages for the hotel from GET /api/package. "
+                "Inputs: package_type (optional str). "
+                "Output: packages list with package_id, code, name, price, and currency."
+            ),
+            fn=load_hotel_packages,
+        ),
+        ToolDefinition(
+            name="validate_and_record_packages",
+            description=(
+                "Validates package picks by name or code and records selected_package_ids into session. Empty list records decline. "
+                "Inputs: selections (list of str). "
+                "Output: valid boolean, selected_package_ids list, and unrecognized list if invalid."
+            ),
+            fn=validate_and_record_packages,
+        ),
         ToolDefinition(
             name="offer_packages",
             description=(
