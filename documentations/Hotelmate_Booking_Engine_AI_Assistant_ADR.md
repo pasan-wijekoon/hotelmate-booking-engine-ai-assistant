@@ -76,6 +76,7 @@ The log is a history. Decisions are not rewritten when they change. They are rep
 | ADR-031 | Reply in the language of the guest's message | Accepted, open point 9 | 6.1 |
 | ADR-032 | Metadata filter and hybrid search for hotel information | Proposed, open point 28 | 6.5, 9.8 |
 | ADR-033 | Plan, then execute, inside the Coordinator's ReAct loop | Proposed, open point 28 | 6.1 |
+| ADR-034 | Bounded ReAct loop with classified observations and governed state writes | Proposed, open point 28 | 6.1, 9.3, 9.5 |
 
 ---
 
@@ -284,6 +285,12 @@ The log is a history. Decisions are not rewritten when they change. They are rep
 - **Decision:** For a request that needs several agents, such as a booking, the Coordinator first writes a short plan (the agents it expects to call, in order) in the same model call as its first decision. It carries the plan out with ReAct steps and changes it when an output or the guest's answer changes the facts. The plan is recorded in the run trace with the written reason. It is not stored in the shared state and gives no permission: governance (3.1 to 3.4) and the booking order (ADR-029) apply to every call as before.
 - **Why:** Long requests stay in order, and a reviewer can see what the Coordinator meant to do.
 - **Trade-off:** More tokens per first decision, and a plan can go stale. The plan must not turn into a routing table (ADR-005): it is written by the model from the catalog. The pilot compares it with plain ReAct on the multi-step test questions.
+
+### ADR-034. Bounded ReAct loop with classified observations and governed state writes
+- **Status:** Proposed, open point 28. **Extends:** ADR-004 and ADR-006.
+- **Decision:** The single Coordinator uses a bounded Thought → Action → Observation loop with one flat catalog built from code-defined default agents and specialized-agent records retrieved from MongoDB and instantiated at runtime. Approved context-bound tools from both are exposed to the Coordinator; specialized-agent instructions remain metadata and are not executed as sub-agents. No agent-to-agent delegation or second LLM runtime is introduced. Tool results become compact observations with explicit error kinds and retryability; independent non-money tools may run concurrently, while booking and payment actions remain sequential. Only validated facts from successful observations are written to shared state through the existing field-ownership checks. A compact, non-PII observation history is retained in `agent_states`; thoughts and tool details are never sent to the guest.
+- **Why:** Typed observations prevent credential failures from being retried as if they were transient, and an owner-checked state snapshot gives later turns grounded context without changing guest chat-history storage.
+- **Trade-off:** Traces add state writes and require strict secret/PII scrubbing. Parallel execution is limited to calls that are outside the booking/payment path; run, tool, delegation, and retry limits remain mandatory.
 
 ---
 
