@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.runtime import configure_asyncio_for_subprocesses, should_enable_reload
 from backend.config import ALLOWED_ORIGINS, HOST, PORT
-from backend.db.database import connect_to_mongo, close_mongo_connection, db_manager
+from backend.database.database import connect_to_mongo, close_mongo_connection, db_manager
 from backend.api.transcript_routes import router as transcript_router
 from backend.api.control_panel_auth_routes import router as control_panel_auth_router
 from backend.api.hotel_information_routes import router as hotel_information_router
@@ -15,7 +15,7 @@ from backend.api.chat_stream_routes import router as chat_stream_router
 from backend.api.widget_config_routes import router as widget_config_router
 from backend.api.agent_routes import router as agent_routes
 from backend.api.health_routes import router as health_router
-from backend.coordinator.session_manager import default_session_manager
+from backend.agents.default.coordinator.session_manager import default_session_manager
 from backend.llm import validate_llm_connectivity
 
 logging.basicConfig(

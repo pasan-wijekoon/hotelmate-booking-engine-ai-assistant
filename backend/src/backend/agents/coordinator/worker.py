@@ -11,8 +11,8 @@ import json
 import logging
 import sys
 
-from backend.coordinator.coordinator_agent import CoordinatorAgent
-from backend.db.database import db_manager, connect_to_mongo, close_mongo_connection
+from backend.agents.coordinator.coordinator_agent import CoordinatorAgent
+from backend.database.database import db_manager, connect_to_mongo, close_mongo_connection
 from backend.tools.default_agent_tools.common import SessionContext
 from backend.config import RUN_TIMEOUT_SECONDS
 

@@ -2,8 +2,8 @@ import logging
 
 import pytest
 
-from backend.coordinator.catalog import load_specialized_agents
-from backend.coordinator.naming import is_reserved_agent_name, safe_agent_name
+from backend.agents.default.coordinator.catalog import load_specialized_agents
+from backend.agents.default.coordinator.naming import is_reserved_agent_name, safe_agent_name
 from backend.tools.default_agent_tools.common import SessionContext
 
 

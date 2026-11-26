@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 import logging
 
-from backend.coordinator.observation import Observation, safe_text
+from backend.agents.default.coordinator.observation import Observation, safe_text
 
 logger = logging.getLogger(__name__)
 

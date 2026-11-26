@@ -21,13 +21,13 @@ from backend.config import (
     RUN_TIMEOUT_SECONDS,
     TOOL_TIMEOUT_SECONDS,
 )
-from backend.coordinator.catalog import get_default_agent_catalog, load_specialized_agents
-from backend.coordinator.catalog import AgentDescriptor
-from backend.coordinator.naming import is_reserved_agent_name, safe_agent_name
-from backend.coordinator.agent_runtime import run_agent, verified_availability_data
-from backend.coordinator.observation import Observation, safe_text
-from backend.coordinator.state_writer import apply_tool_state_update
-from backend.coordinator.trace import ReActTrace
+from backend.agents.default.coordinator.catalog import get_default_agent_catalog, load_specialized_agents
+from backend.agents.default.coordinator.catalog import AgentDescriptor
+from backend.agents.default.coordinator.naming import is_reserved_agent_name, safe_agent_name
+from backend.agents.default.coordinator.agent_runtime import run_agent, verified_availability_data
+from backend.agents.default.coordinator.observation import Observation, safe_text
+from backend.agents.default.coordinator.state_writer import apply_tool_state_update
+from backend.agents.default.coordinator.trace import ReActTrace
 from backend.llm import create_chat_client, LLMError, LLMUnavailable
 from backend.rules import LOCKED_PLATFORM_RULES
 from backend.service.state_service import (

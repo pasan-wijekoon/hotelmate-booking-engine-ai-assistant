@@ -1,6 +1,6 @@
 import json
 
-from backend.coordinator.observation import Observation, classify
+from backend.agents.default.coordinator.observation import Observation, classify
 from backend.service.pms_client import PmsHttpError, PmsTimeout, PmsUnavailable
 
 

@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock
 from fastapi.testclient import TestClient
 
 from backend.main import app
-from backend.db.database import db_manager
+from backend.database.database import db_manager
 
 client = TestClient(app)
 

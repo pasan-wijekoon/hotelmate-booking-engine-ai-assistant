@@ -18,7 +18,7 @@ from backend.models import (
     ChatMessage,
     MessageRole,
 )
-from backend.db.indexes import INDEX_DEFINITIONS, create_indexes
+from backend.database.indexes import INDEX_DEFINITIONS, create_indexes
 
 
 def test_pyobject_id_validation():

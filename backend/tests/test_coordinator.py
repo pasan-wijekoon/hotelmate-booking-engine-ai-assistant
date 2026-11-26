@@ -4,13 +4,13 @@ from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 import pytest
-import backend.coordinator.coordinator_agent as coordinator_module
+import backend.agents.default.coordinator.coordinator_agent as coordinator_module
 
-from backend.coordinator.catalog import get_default_agent_catalog
-from backend.coordinator.agent_runtime import AgentResult
-from backend.coordinator.coordinator_agent import CoordinatorAgent
-from backend.coordinator.coordinator_agent import compose_limit_reply
-from backend.coordinator.trace import ReActTrace
+from backend.agents.default.coordinator.catalog import get_default_agent_catalog
+from backend.agents.default.coordinator.agent_runtime import AgentResult
+from backend.agents.default.coordinator.coordinator_agent import CoordinatorAgent
+from backend.agents.default.coordinator.coordinator_agent import compose_limit_reply
+from backend.agents.default.coordinator.trace import ReActTrace
 from backend.llm import FakeChatClient
 from backend.service.pms_client import PmsHttpError, PmsTimeout
 from backend.tools.default_agent_tools.common import SessionContext, ToolDefinition, success_envelope

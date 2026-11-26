@@ -14,7 +14,7 @@ from backend.config import (
     HOTEL_INFORMATION_UPLOAD_DIR,
     OLLAMA_EMBEDDING_MODEL,
 )
-from backend.db.database import db_manager
+from backend.database.database import db_manager
 from backend.models.documents import HotelInformationDocument, document_dict
 from beanie.odm.queries.update import UpdateResponse
 from backend.rag.indexer import delete_source_vectors, index_source

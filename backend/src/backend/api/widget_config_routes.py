@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Header, HTTPException, Path
 from pydantic import BaseModel, Field
 
-from backend.db.database import db_manager
+from backend.database.database import db_manager
 from backend.models.chatwidget_config import RecommendationChip
 from backend.models.documents import ChatWidgetConfigDocument, document_dict
 from backend.service.pms_hotel_service import fetch_logged_user_hotels

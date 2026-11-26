@@ -10,7 +10,7 @@ from backend.tools.specialized_agents.runtime import (
     SpecializedToolError,
     load_approved_tools,
 )
-from backend.coordinator.catalog import load_specialized_agents
+from backend.agents.default.coordinator.catalog import load_specialized_agents
 from backend.tools.default_agent_tools.common import SessionContext
 
 

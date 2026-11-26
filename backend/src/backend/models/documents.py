@@ -12,7 +12,7 @@ from backend.models.chat_session import ChatSession
 from backend.models.chatwidget_config import ChatWidgetConfig
 from backend.models.guardrail_log import GuardrailDecision
 from backend.models.hotel_information import HotelInformation
-from backend.db.indexes import INDEX_DEFINITIONS as _INDEX_DEFINITIONS
+from backend.database.indexes import INDEX_DEFINITIONS as _INDEX_DEFINITIONS
 
 
 class _PersistenceDocument(Document):

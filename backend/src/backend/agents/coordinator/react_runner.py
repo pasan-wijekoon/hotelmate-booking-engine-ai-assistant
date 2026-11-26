@@ -9,8 +9,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
-from backend.coordinator.observation import Observation, classify
-from backend.coordinator.trace import ReActTrace
+from backend.agents.default.coordinator.observation import Observation, classify
+from backend.agents.default.coordinator.trace import ReActTrace
 from backend.tools.default_agent_tools.common import ToolDefinition
 
 

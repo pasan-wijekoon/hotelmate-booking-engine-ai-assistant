@@ -1,15 +1,15 @@
 import pytest
 
-from backend.coordinator.agent_runtime import (
+from backend.agents.default.coordinator.agent_runtime import (
     AgentResult,
     HandoffRequest,
     _confirmed_availability,
     _confirmed_meal_plan,
     _confirmed_rate_plan,
 )
-from backend.coordinator.observation import Observation
-from backend.coordinator.react_runner import ReActRunner, RunnerConfig
-from backend.coordinator.trace import ReActTrace
+from backend.agents.default.coordinator.observation import Observation
+from backend.agents.default.coordinator.react_runner import ReActRunner, RunnerConfig
+from backend.agents.default.coordinator.trace import ReActTrace
 from backend.service.state_service import FieldOwnershipError, StateService
 from backend.tools.default_agent_tools.common import ToolDefinition
 

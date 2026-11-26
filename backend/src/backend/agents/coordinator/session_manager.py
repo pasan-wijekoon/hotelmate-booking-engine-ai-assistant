@@ -19,7 +19,7 @@ from backend.config import (
     MAX_CHAT_PROCESSES,
     WORKER_READY_TIMEOUT_SECONDS,
 )
-from backend.db.database import db_manager
+from backend.database.database import db_manager
 from backend.models.documents import ChatSessionDocument
 from backend.models.chat_session import CoordinatorStatus
 from backend.timing import timed

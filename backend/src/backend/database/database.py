@@ -28,7 +28,7 @@ async def connect_to_mongo() -> None:
         await db_manager.client.admin.command("ping")
         from backend.models.documents import DOCUMENT_MODELS
         await init_beanie(database=db_manager.db, document_models=DOCUMENT_MODELS)
-        from backend.db.indexes import create_indexes
+        from backend.database.indexes import create_indexes
         await create_indexes(db_manager.db)
         logger.info("Successfully connected to MongoDB.")
     except Exception as e:

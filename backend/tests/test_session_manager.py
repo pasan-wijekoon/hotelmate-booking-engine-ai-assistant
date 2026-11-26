@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock, MagicMock
 import asyncio
 import pytest
 
-from backend.coordinator.session_manager import (
+from backend.agents.default.coordinator.session_manager import (
     ActiveProcess,
     SessionManager,
     SessionCapacityError,
@@ -16,7 +16,7 @@ async def test_chat_worker_initializes_and_closes_mongodb(monkeypatch):
     import sys
     from types import SimpleNamespace
 
-    import backend.coordinator.worker as worker_module
+    import backend.agents.default.coordinator.worker as worker_module
 
     connected = []
     closed = []

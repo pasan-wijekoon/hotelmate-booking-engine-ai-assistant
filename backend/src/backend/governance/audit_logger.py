@@ -5,7 +5,7 @@ Complies with FR-168 and NFR-42 (tamper-evident audit logging with masked PII).
 
 import logging
 from typing import Any
-from backend.db.database import db_manager
+from backend.database.database import db_manager
 from backend.models.documents import GuardrailLogDocument
 from backend.models.guardrail_log import GuardrailDecision, GuardrailAction, GuardrailType
 from backend.governance.masking import mask_all_sensitive

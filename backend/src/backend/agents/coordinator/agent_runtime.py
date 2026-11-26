@@ -15,10 +15,10 @@ from backend.config import (
     AGENT_MODEL,
     AGENT_TIMEOUT_SECONDS,
 )
-from backend.coordinator.catalog import AgentDescriptor
-from backend.coordinator.naming import DEFAULT_AGENT_NAMES
-from backend.coordinator.react_runner import ReActRunner, RunnerConfig
-from backend.coordinator.trace import ReActTrace
+from backend.agents.default.coordinator.catalog import AgentDescriptor
+from backend.agents.default.coordinator.naming import DEFAULT_AGENT_NAMES
+from backend.agents.default.coordinator.react_runner import ReActRunner, RunnerConfig
+from backend.agents.default.coordinator.trace import ReActTrace
 from backend.governance.masking import mask_all_sensitive
 from backend.governance.injection_detector import detect_prompt_injection
 from backend.llm import create_chat_client

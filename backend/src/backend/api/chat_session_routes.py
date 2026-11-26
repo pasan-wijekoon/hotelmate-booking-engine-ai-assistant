@@ -3,7 +3,7 @@ from typing import List, Optional
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from backend.db.database import db_manager
+from backend.database.database import db_manager
 from backend.models.chat_session import MessageRole
 from backend.service.chat_session_service import (
     upsert_chat_session,

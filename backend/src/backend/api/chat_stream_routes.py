@@ -18,12 +18,12 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from backend.coordinator.session_manager import (
+from backend.agents.default.coordinator.session_manager import (
     default_session_manager,
     SessionCapacityError,
     WorkerStartupError,
 )
-from backend.db.database import db_manager
+from backend.database.database import db_manager
 from backend.models.documents import ChatSessionDocument, document_dict
 from backend.models.chat_session import ChatMessage, MessageRole
 from backend.timing import timed

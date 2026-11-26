@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from backend.agents import RatePlan_agent
+from backend.agents.default import RatePlan_agent
 from backend.tools.default_agent_tools import ratePlan_Selection_agent_tools
 
 

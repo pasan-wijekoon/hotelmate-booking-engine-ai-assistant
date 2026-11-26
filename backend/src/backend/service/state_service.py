@@ -8,7 +8,7 @@ from typing import Any, Mapping
 
 from pymongo.errors import DuplicateKeyError
 
-from backend.db.database import db_manager
+from backend.database.database import db_manager
 from backend.models.agent_state import AgentState, SharedState, BookingFlow, BookingFlowStep
 from backend.models.documents import AgentStateDocument, document_dict
 from beanie.odm.queries.update import UpdateResponse

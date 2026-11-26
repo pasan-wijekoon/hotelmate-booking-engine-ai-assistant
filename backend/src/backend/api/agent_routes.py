@@ -8,13 +8,13 @@ from typing import Any
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from backend.db.database import db_manager
+from backend.database.database import db_manager
 from backend.models.documents import AgentDocument, document_dict
 from backend.service.pms_hotel_service import fetch_logged_user_hotels
 from backend.service.agent_service import (
     get_specialized_agents_from_db,
 )
-from backend.coordinator.naming import is_reserved_agent_name, safe_agent_name
+from backend.agents.default.coordinator.naming import is_reserved_agent_name, safe_agent_name
 
 logger = logging.getLogger(__name__)
 
@@ -224,7 +224,7 @@ async def create_specialized_agent(
     document["_id"] = agent_doc.id
     document["tools"] = stored_tools
     try:
-        from backend.coordinator.coordinator_agent import _SPECIALIZED_CACHE
+        from backend.agents.default.coordinator.coordinator_agent import _SPECIALIZED_CACHE
         _SPECIALIZED_CACHE.clear()
     except Exception:
         pass
@@ -273,7 +273,7 @@ async def update_specialized_agent(agent_id: str, payload: UpdateSpecializedAgen
         setattr(agent_doc, key, value)
     await agent_doc.save()
     try:
-        from backend.coordinator.coordinator_agent import _SPECIALIZED_CACHE
+        from backend.agents.default.coordinator.coordinator_agent import _SPECIALIZED_CACHE
         _SPECIALIZED_CACHE.clear()
     except Exception:
         pass
@@ -303,7 +303,7 @@ async def delete_specialized_agent(agent_id: str, authorization: str | None = He
         shutil.rmtree(tool_dir)
     await agent_doc.delete()
     try:
-        from backend.coordinator.coordinator_agent import _SPECIALIZED_CACHE
+        from backend.agents.default.coordinator.coordinator_agent import _SPECIALIZED_CACHE
         _SPECIALIZED_CACHE.clear()
     except Exception:
         pass

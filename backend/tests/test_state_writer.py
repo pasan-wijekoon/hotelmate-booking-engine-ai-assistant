@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from backend.coordinator.state_writer import shared_updates_for_tool
+from backend.agents.default.coordinator.state_writer import shared_updates_for_tool
 
 
 def test_availability_writes_only_tool_validated_values():

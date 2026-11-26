@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from backend.agents import MealPlan_agent
+from backend.agents.default import MealPlan_agent
 from backend.tools.default_agent_tools import mealplan_selection_agent_tools
 from backend.tools.default_agent_tools.common import SessionContext
 
