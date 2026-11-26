@@ -12,6 +12,7 @@ import logging
 import sys
 
 from backend.coordinator.coordinator_agent import CoordinatorAgent
+from backend.db.database import db_manager, connect_to_mongo, close_mongo_connection
 from backend.tools.default_agent_tools.common import SessionContext
 from backend.config import RUN_TIMEOUT_SECONDS
 
@@ -26,91 +27,95 @@ def _emit(event: dict[str, Any]) -> None:
 
 async def run_worker_loop(hotel_id: int, session_id: str, language: str | None = None) -> None:
     """Standard IO event loop for the chat worker."""
+    await connect_to_mongo()
     ctx = SessionContext(
         hotel_id=hotel_id,
         session_id=session_id,
         language=language,
+        db=db_manager.db,
     )
     coordinator = CoordinatorAgent(ctx=ctx)
 
-    loop = asyncio.get_running_loop()
-    queue: asyncio.Queue[bytes] = asyncio.Queue()
+    try:
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[bytes] = asyncio.Queue()
 
-    def pump_stdin() -> None:
-        for raw in iter(sys.stdin.buffer.readline, b""):
-            loop.call_soon_threadsafe(queue.put_nowait, raw)
-        loop.call_soon_threadsafe(queue.put_nowait, b"")
+        def pump_stdin() -> None:
+            for raw in iter(sys.stdin.buffer.readline, b""):
+                loop.call_soon_threadsafe(queue.put_nowait, raw)
+            loop.call_soon_threadsafe(queue.put_nowait, b"")
 
-    import threading
-    threading.Thread(target=pump_stdin, daemon=True).start()
-    _emit({"type": "ready", "session_id": session_id, "hotel_id": hotel_id})
+        import threading
+        threading.Thread(target=pump_stdin, daemon=True).start()
+        _emit({"type": "ready", "session_id": session_id, "hotel_id": hotel_id})
 
-    while True:
-        line_bytes = await queue.get()
-        if not line_bytes:
-            # EOF, parent closed connection
-            break
+        while True:
+            line_bytes = await queue.get()
+            if not line_bytes:
+                # EOF, parent closed connection
+                break
 
-        line = line_bytes.decode("utf-8").strip()
-        if not line:
-            continue
-
-        try:
-            req = json.loads(line)
-        except json.JSONDecodeError:
-            _emit({"type": "error", "code": "bad_json", "message": "Malformed JSON line received."})
-            continue
-
-        req_type = req.get("type")
-        if req_type == "ping":
-            _emit({"type": "pong"})
-            continue
-
-        if req_type == "stop":
-            _emit({"type": "stopped"})
-            break
-
-        if req_type == "run":
-            messages = req.get("messages", [])
-            run_id = req.get("run_id", "run_1")
-
-            def on_status_callback(label: str):
-                _emit({"type": "status", "run_id": run_id, "label": label})
+            line = line_bytes.decode("utf-8").strip()
+            if not line:
+                continue
 
             try:
-                result = await asyncio.wait_for(
-                    coordinator.run(messages, on_status=on_status_callback),
-                    timeout=RUN_TIMEOUT_SECONDS + 10,
-                )
-                _emit({
-                    "type": "final",
-                    "run_id": run_id,
-                    "text": result.get("reply", ""),
-                    "limit_reached": result.get("limit_reached"),
-                })
-                _emit({"type": "done", "run_id": run_id})
-            except asyncio.TimeoutError:
-                _emit({
-                    "type": "error",
-                    "run_id": run_id,
-                    "code": "llm_timeout",
-                    "message": "Run exceeded time limit.",
-                })
-            except Exception as exc:
-                logger.exception("Error executing run in worker process")
-                error_code = "worker_error"
-                error_message = str(exc)
-                
-                # Extract error code if it's an LLM error that wasn't caught
-                if hasattr(exc, 'error_code'):
-                    error_code = exc.error_code
-                
-                _emit({
-                    "type": "error",
-                    "run_id": run_id,
-                    "code": error_code,
-                    "message": error_message
-                })
+                req = json.loads(line)
+            except json.JSONDecodeError:
+                _emit({"type": "error", "code": "bad_json", "message": "Malformed JSON line received."})
+                continue
+
+            req_type = req.get("type")
+            if req_type == "ping":
+                _emit({"type": "pong"})
+                continue
+
+            if req_type == "stop":
+                _emit({"type": "stopped"})
+                break
+
+            if req_type == "run":
+                messages = req.get("messages", [])
+                run_id = req.get("run_id", "run_1")
+
+                def on_status_callback(label: str):
+                    _emit({"type": "status", "run_id": run_id, "label": label})
+
+                try:
+                    result = await asyncio.wait_for(
+                        coordinator.run(messages, on_status=on_status_callback),
+                        timeout=RUN_TIMEOUT_SECONDS + 10,
+                    )
+                    _emit({
+                        "type": "final",
+                        "run_id": run_id,
+                        "text": result.get("reply", ""),
+                        "limit_reached": result.get("limit_reached"),
+                    })
+                    _emit({"type": "done", "run_id": run_id})
+                except asyncio.TimeoutError:
+                    _emit({
+                        "type": "error",
+                        "run_id": run_id,
+                        "code": "llm_timeout",
+                        "message": "Run exceeded time limit.",
+                    })
+                except Exception as exc:
+                    logger.exception("Error executing run in worker process")
+                    error_code = "worker_error"
+                    error_message = str(exc)
+
+                    if hasattr(exc, 'error_code'):
+                        error_code = exc.error_code
+
+                    _emit({
+                        "type": "error",
+                        "run_id": run_id,
+                        "code": error_code,
+                        "message": error_message
+                    })
+    finally:
+        await close_mongo_connection()
 
 
 def main():

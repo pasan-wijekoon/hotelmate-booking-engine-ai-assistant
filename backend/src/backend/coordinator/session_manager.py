@@ -189,6 +189,13 @@ class SessionManager:
             "LLM_READ_TIMEOUT_SECONDS": os.environ.get("LLM_READ_TIMEOUT_SECONDS", ""),
             "TOOL_TIMEOUT_SECONDS": os.environ.get("TOOL_TIMEOUT_SECONDS", ""),
             "MAX_CHAT_HISTORY_MESSAGES": os.environ.get("MAX_CHAT_HISTORY_MESSAGES", ""),
+            "AGENT_LEVEL_REACT": os.environ.get("AGENT_LEVEL_REACT", ""),
+            "AGENT_MAX_STEPS": os.environ.get("AGENT_MAX_STEPS", ""),
+            "AGENT_MAX_IDENTICAL_CALLS": os.environ.get("AGENT_MAX_IDENTICAL_CALLS", ""),
+            "AGENT_TIMEOUT_SECONDS": os.environ.get("AGENT_TIMEOUT_SECONDS", ""),
+            "AGENT_MODEL": os.environ.get("AGENT_MODEL", ""),
+            "MAX_HANDOFFS_PER_RUN": os.environ.get("MAX_HANDOFFS_PER_RUN", ""),
+            "SPECIALIZED_AGENT_CACHE_TTL_SECONDS": os.environ.get("SPECIALIZED_AGENT_CACHE_TTL_SECONDS", ""),
         }
         typed_worker_settings = {
             "RUN_TIMEOUT_SECONDS",
@@ -201,6 +208,11 @@ class SessionManager:
             "LLM_READ_TIMEOUT_SECONDS",
             "TOOL_TIMEOUT_SECONDS",
             "MAX_CHAT_HISTORY_MESSAGES",
+            "AGENT_MAX_STEPS",
+            "AGENT_MAX_IDENTICAL_CALLS",
+            "AGENT_TIMEOUT_SECONDS",
+            "MAX_HANDOFFS_PER_RUN",
+            "SPECIALIZED_AGENT_CACHE_TTL_SECONDS",
         }
         clean_env = {
             key: value
