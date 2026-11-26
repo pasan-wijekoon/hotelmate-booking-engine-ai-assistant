@@ -1,7 +1,7 @@
 # Architecture Decision Record (ADR) Log
 ## HotelMate Agentic AI Platform
 
-**Date:** 19 November 2026
+**Date:** 26 November 2026
 
 **Contents**
 1. [Purpose and how to maintain this log](#1-purpose-and-how-to-maintain-this-log)
@@ -57,7 +57,7 @@ The log is a history. Decisions are not rewritten when they change. They are rep
 | ADR-012 | One governed path for every tool call and state write | Accepted | 6.2, 10 |
 | ADR-013 | Rules and exact comparisons, no classification model | Accepted, open point 3 | 6.2, 9.3 |
 | ADR-014 | Rate plans and meal plans are picked in code, and PMS data wins | Accepted | 9.3, 9.10 |
-| ADR-015 | PayPlus hosted page, polling and a background job, no webhook | Accepted, amended by ADR-029 | 9.2, 9.4 |
+| ADR-015 | PayPlus hosted page, PMS status polling and a background job, no webhook | Accepted, amended by ADR-029 and ADR-035 | 9.2, 9.4 |
 | ADR-016 | Payment recovery: retry, list the case, no refund by the platform | Superseded by ADR-029 | 9.11 |
 | ADR-017 | Gemini reasoning model called directly by the agents | Superseded by ADR-027 | 2, 9.2 |
 | ADR-018 | Masking filter, and contact details never reach the model | Accepted, open point 20 | 2, 9.3 |
@@ -71,12 +71,13 @@ The log is a history. Decisions are not rewritten when they change. They are rep
 | ADR-026 | ChromaDB as the vector database | Accepted, open point 9 | 8, 9.8 |
 | ADR-027 | Local LLM through Ollama, model set by configuration | Accepted, open point 1 | 2, 9.1, 9.2 |
 | ADR-028 | SSE stream: status events during the run, the checked reply at the end | Accepted | 6.1, 9.2 |
-| ADR-029 | Tentative booking first, then payment, confirmed by the system | Accepted, open point 26 | 6.1, 9.4, 9.11 |
+| ADR-029 | Tentative booking first, then payment, confirmed by the system | Accepted, amended by ADR-035; open point 26 | 6.1, 9.4, 9.11 |
 | ADR-030 | Sign-in delegated to the HotelMate PMS | Accepted, open point 27 | 2, 6.4, 9.12 |
 | ADR-031 | Reply in the language of the guest's message | Accepted, open point 9 | 6.1 |
 | ADR-032 | Metadata filter and hybrid search for hotel information | Proposed, open point 28 | 6.5, 9.8 |
 | ADR-033 | Plan, then execute, inside the Coordinator's ReAct loop | Proposed, open point 28 | 6.1 |
 | ADR-034 | Bounded ReAct loop with classified observations and governed state writes | Proposed, open point 28 | 6.1, 9.3, 9.5 |
+| ADR-035 | Map guest tools to verified PMS API contracts | Accepted, open point 29 | 6.5, 9.3, 9.4 |
 
 ---
 
@@ -172,11 +173,11 @@ The log is a history. Decisions are not rewritten when they change. They are rep
 - **Why:** Prices and rules must match the booking engine exactly.
 - **Trade-off:** The platform must follow the IBE logic as it changes.
 
-### ADR-015. PayPlus hosted page, polling and a background job, no webhook
-- **Status:** Accepted, amended by ADR-029 (the job now confirms a tentative booking instead of creating the booking. The hosted page, polling and no webhook stand).
-- **Decision:** Payment uses the PayPlus hosted page shown in an iframe, so no card data enters the platform. The platform polls for the status. Polling and booking completion run as a background job that does not depend on the chat being open or the process running. The job writes the result to `booking_flow` and stops when the payment is final plus a grace period (5 minutes proposed).
+### ADR-015. PayPlus hosted page, PMS status polling and a background job, no webhook
+- **Status:** Accepted, amended by ADR-029 and ADR-035 (tentative reservation confirmation is covered by ADR-029; the PMS polls PayPlus and the platform polls the PMS under ADR-035).
+- **Decision:** Payment uses the PayPlus hosted page shown in an iframe, so no card data enters the platform. The platform requests the hosted link from the HotelMate PMS and receives it in the HTTP response. The PMS backend communicates with PayPlus and polls provider status; the platform's background job polls the PMS for the resulting status. No webhook is used. Polling and booking completion run independently of the chat and Coordinator process. The job writes the result to `booking_flow` and stops when payment is final plus a grace period (5 minutes proposed).
 - **Why:** A guest may close the chat during payment. A job outside the process still completes or closes the booking. No webhook is used.
-- **Trade-off:** Polling is slower and costs more calls than a webhook. The quote expiry is paused while payment is in progress.
+- **Trade-off:** Polling adds calls between the platform and PMS, and between the PMS and PayPlus. The PMS response must expose an authoritative payment status; the current Swagger `ReservationResponseDto` does not list `status` or `paymentStatus` (ADR-035). The quote expiry is paused while payment is in progress.
 
 ### ADR-016. Payment recovery: retry, list the case, no refund by the platform
 - **Status:** Superseded by ADR-029.
@@ -257,10 +258,10 @@ The log is a history. Decisions are not rewritten when they change. They are rep
 - **Trade-off:** The first words of the reply arrive later than with token streaming. Streaming the checked text in chunks gives a typing effect but no speed gain. Proxy buffering and a dropped stream must be tested: the checked reply is already in `messages[]`, so the widget can fetch it again after a reconnect. Token streaming would need a new ADR that deals with the reply-check risk.
 
 ### ADR-029. Tentative booking first, then payment, confirmed by the system
-- **Status:** Accepted, open point 26. Confirmed by the project owner on 19 November 2026. **Replaces:** ADR-016. **Amends:** the booking order in ADR-007 and ADR-015.
-- **Decision:** After the guest confirms the exact summary and the quote is re-checked, the Booking agent's create booking tool creates the PMS booking with **tentative** status. The guest details include local or foreign and, for a foreign guest, the country. Payment follows: the Payment agent shows the PayPlus hosted page for the amount due. PayPlus handles the payment methods, so the platform has no method choice. The background job polls PayPlus and, once paid, confirms the tentative booking in the PMS with the same idempotency key. If payment is confirmed but the confirmation fails, the job retries for up to 10 minutes (proposed), then `recovery_status` = `paid_not_confirmed` and the case is listed. A tentative booking left unpaid after the payment has expired is listed as `unpaid_tentative`. If the hotel has no payment method available, the guest sees an error message with the hotel's contact details. The platform does not cancel bookings or start refunds (LIM-21). `booking_flow.step` runs `summary_shown`, `confirmed`, `rechecked`, `tentative_booked`, `paid`, `booked`.
+- **Status:** Accepted, amended by ADR-035; open point 26. Confirmed by the project owner on 19 November 2026. **Replaces:** ADR-016. **Amends:** the booking order in ADR-007 and ADR-015.
+- **Decision:** After the guest confirms the exact summary and the quote is re-checked, the Booking agent's create booking tool creates the PMS booking with **tentative** status. The guest details include local or foreign and, for a foreign guest, the country. Payment follows: the Payment agent requests a PayPlus hosted page from the PMS for the amount due; the link is returned in the PMS HTTP response. PayPlus handles the payment methods, so the platform has no method choice. The PMS backend polls PayPlus and exposes the resulting status to the platform, whose background job polls the PMS and, once paid, confirms the tentative booking in the PMS with the same idempotency key. No webhook is used (ADR-035). If payment is confirmed but the confirmation fails, the job retries for up to 10 minutes (proposed), then `recovery_status` = `paid_not_confirmed` and the case is listed. A tentative booking left unpaid after the payment has expired is listed as `unpaid_tentative`. If the hotel has no payment method available, the guest sees an error message with the hotel's contact details. The platform does not cancel bookings or start refunds (LIM-21). `booking_flow.step` runs `summary_shown`, `confirmed`, `rechecked`, `tentative_booked`, `paid`, `booked`.
 - **Why:** The room is held in the PMS before the guest pays, so a guest does not pay for a room that has gone in the meantime, and the "paid, no booking" case becomes rare. The idempotency key and the one-booking-per-chat rule of ADR-007 still stop a second booking.
-- **Trade-off:** Unpaid tentative bookings can hold rooms until the hotel releases them. The PMS must support a tentative status and a confirm-after-payment call, and the hotel needs a release rule (open point 26). Governance allows the payment link only when a tentative booking exists. Deposit and pay-at-hotel modes (FR-265) need a decision, because the notes describe full payment only.
+- **Trade-off:** Unpaid tentative bookings can hold rooms until the hotel releases them. The PMS must support a tentative status and a confirm-after-payment call, and the hotel needs a release rule (open point 26). Governance allows the payment link only when a tentative booking exists. Deposit and pay-at-hotel modes (FR-265) need a decision, because the notes describe full payment only. The 26 November 2026 Swagger review did not verify a guest-safe tentative-create or confirm endpoint; `/api/reservation/booking-feed` is described as channel-manager ingestion. ADR-035 blocks enabling these writes until the PMS confirms and documents the contract.
 
 ### ADR-030. Sign-in delegated to the HotelMate PMS
 - **Status:** Accepted, open point 27. **Amends:** ADR-024 (sign-in, the extra check, user management) and removes the `users` collection that ADR-019 and the DFD listed.
@@ -291,6 +292,12 @@ The log is a history. Decisions are not rewritten when they change. They are rep
 - **Decision:** The single Coordinator uses a bounded Thought → Action → Observation loop with one flat catalog built from code-defined default agents and specialized-agent records retrieved from MongoDB and instantiated at runtime. Approved context-bound tools from both are exposed to the Coordinator; specialized-agent instructions remain metadata and are not executed as sub-agents. No agent-to-agent delegation or second LLM runtime is introduced. Tool results become compact observations with explicit error kinds and retryability; independent non-money tools may run concurrently, while booking and payment actions remain sequential. Only validated facts from successful observations are written to shared state through the existing field-ownership checks. A compact, non-PII observation history is retained in `agent_states`; thoughts and tool details are never sent to the guest.
 - **Why:** Typed observations prevent credential failures from being retried as if they were transient, and an owner-checked state snapshot gives later turns grounded context without changing guest chat-history storage.
 - **Trade-off:** Traces add state writes and require strict secret/PII scrubbing. Parallel execution is limited to calls that are outside the booking/payment path; run, tool, delegation, and retry limits remain mandatory.
+
+### ADR-035. Map guest tools to verified PMS API contracts
+- **Status:** Accepted, open point 29. Confirmed by project owner on 26 November 2026.
+- **Decision:** Treat `swagger.json` as an operation inventory, not as proof that an operation is safe or complete for guest booking. Every predefined PMS tool must name its HTTP method and path and map its typed inputs and permitted response fields to a reviewed API contract. Do not infer guest capabilities from endpoint names. The reviewed snapshot lists `POST /api/reservation/booking-feed` as channel-manager revision processing, not guest reservation creation; current backend code uses it for tentative creation and confirmation, so those calls are an unverified code-to-contract mismatch and must be blocked or replaced until the PMS confirms the semantics. The PMS returns the hosted PayPlus link in the payment-session HTTP response; the PMS backend polls PayPlus, and the assistant polls the PMS for payment status. The webhook route in Swagger is not used. Keep ADR-029's tentative-reservation-before-payment order, but block live reservation writes and payment completion claims until the PMS confirms the required contracts and the adapters pass integration checks. The Payment agent may create a hosted session only after the confirmed amount and order are bound by system state; payment results are processed by the system, never by an agent interpreting redirect text. The assistant's current `GET /api/reservation/{id}` poll expects `status` or `paymentStatus`, but these fields are absent from the Swagger `ReservationResponseDto`; the PMS contract must resolve this mismatch. Rate tools must also fail closed when the PMS response omits a rate; they must not substitute a fixed fallback price.
+- **Why:** A plausible path name or request shape cannot establish that an endpoint creates the right reservation, enforces tenant scope, or provides an authoritative payment result. Treating channel-manager ingestion as guest checkout could create incorrect or duplicate records.
+- **Trade-off:** Guest booking remains unavailable until the API owner supplies and verifies the missing contracts. Contract review adds integration work, but prevents the system from claiming or writing a booking based on unsupported behavior.
 
 ---
 
