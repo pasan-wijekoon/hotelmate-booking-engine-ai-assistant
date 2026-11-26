@@ -16,7 +16,7 @@ import {
   getPublicWidgetConfig,
 } from '../../../services/widgetConfigService';
 import type { WidgetConfig } from '../../../services/widgetConfigService';
-import { generateTranscriptText, exportChatAsTxt } from '../utils/formatters';
+import { generateTranscriptText, exportChatAsTxt, maskCardNumbers } from '../utils/formatters';
 import '../../../styles/chat-widget.css';
 import { submitSessionRating } from '../service/chatSessionSyncService';
 
@@ -143,7 +143,7 @@ export const ChatWidget: React.FC = () => {
   // Export chat as .txt
   const handleExportTxt = useCallback(async () => {
     const sessionTitle = activeSession?.title || 'Chat';
-    const sanitizedTitle = sessionTitle
+    const sanitizedTitle = maskCardNumbers(sessionTitle)
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '') || 'chat';

@@ -20,6 +20,14 @@ export const autoGenerateTitle = (msgs: { role: string; text: string }[]): strin
   return firstUserMsg ? firstUserMsg.text.slice(0, 40) : 'New chat';
 };
 
+export const maskCardNumbers = (text: string): string =>
+  text.replace(/(?:\d[\s.-]*?){13,19}/g, match => {
+    const digits = match.replace(/\D/g, '');
+    return digits.length >= 13 && digits.length <= 19
+      ? `**** **** **** ${digits.slice(-4)}`
+      : match;
+  });
+
 const formatTranscriptTimestamp = (timestamp: number): string => {
   const date = timestamp ? new Date(timestamp) : new Date(Number.NaN);
   if (Number.isNaN(date.getTime())) {
@@ -42,20 +50,14 @@ export const generateTranscriptText = (
   const headerLines = [
     '========================================',
     headerTitle,
-    `Session: ${sessionTitle || 'HotelMate Chat'}`,
+    `Session: ${maskCardNumbers(sessionTitle || 'HotelMate Chat')}`,
     `Exported: ${timestamp}`,
     '========================================\n'
   ];
 
   const body = messages.map(message => {
     const sender = ['user', 'guest'].includes(message.role.toLowerCase()) ? 'Guest' : assistantName;
-    const text = message.text
-      .replace(/\b(?:\d[ -]*?){13,19}\b/g, match => {
-        const digits = match.replace(/\D/g, '');
-        return digits.length >= 13 && digits.length <= 19
-          ? `**** **** **** ${digits.slice(-4)}`
-          : match;
-      })
+    const text = maskCardNumbers(message.text)
       .replace(/\b(cvv|cvc|security\s*code)[:=\s]+(\d{3,4})\b/gi, '$1: ***');
     return `[${formatTranscriptTimestamp(message.t)}] ${sender}:\n${text}\n`;
   }).join('\n');
