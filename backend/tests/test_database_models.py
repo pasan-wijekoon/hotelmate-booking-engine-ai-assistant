@@ -18,7 +18,7 @@ from backend.models import (
     ChatMessage,
     MessageRole,
 )
-from backend.db.indexes import INDEX_DEFINITIONS
+from backend.db.indexes import INDEX_DEFINITIONS, create_indexes
 
 
 def test_pyobject_id_validation():
@@ -161,3 +161,106 @@ def test_agent_state_idempotency_index_uses_partial_filter():
         "booking_flow.idempotency_key": {"$type": "string", "$gt": ""}
     }
     assert "sparse" not in index.document
+
+
+@pytest.mark.asyncio
+async def test_create_indexes_replaces_stale_agent_state_idempotency_index():
+    class Collection:
+        def __init__(self):
+            self.dropped = []
+            self.created = []
+
+        async def index_information(self):
+            return {
+                "idx_agent_states_hotel_idempotency_unique": {
+                    "key": [("hotel_id", 1), ("idempotency_key", 1)]
+                }
+            }
+
+        async def drop_index(self, name):
+            self.dropped.append(name)
+
+        async def create_indexes(self, indexes):
+            self.created.append(indexes)
+            return [index.document["name"] for index in indexes]
+
+    collections = {}
+
+    class Database:
+        def __getitem__(self, name):
+            return collections.setdefault(name, Collection())
+
+    await create_indexes(Database())
+
+    state_collection = collections["agent_states"]
+    assert state_collection.dropped == ["idx_agent_states_hotel_idempotency_unique"]
+    assert len(state_collection.created) == 1
+
+
+@pytest.mark.asyncio
+async def test_create_indexes_replaces_legacy_agents_index_name():
+    class Collection:
+        def __init__(self):
+            self.dropped = []
+            self.created = []
+
+        async def index_information(self):
+            return {
+                "idx_agents_hotel_id_name_unique": {
+                    "key": [("hotel_id", 1), ("name", 1)],
+                    "unique": True,
+                }
+            }
+
+        async def drop_index(self, name):
+            self.dropped.append(name)
+
+        async def create_indexes(self, indexes):
+            self.created.append(indexes)
+            return [index.document["name"] for index in indexes]
+
+    collections = {}
+
+    class Database:
+        def __getitem__(self, name):
+            return collections.setdefault(name, Collection())
+
+    await create_indexes(Database())
+
+    agents_collection = collections["agents"]
+    assert agents_collection.dropped == ["idx_agents_hotel_id_name_unique"]
+    assert len(agents_collection.created) == 1
+
+
+@pytest.mark.asyncio
+async def test_create_indexes_replaces_recovery_index_with_nested_key():
+    class Collection:
+        def __init__(self):
+            self.dropped = []
+            self.created = []
+
+        async def index_information(self):
+            return {
+                "idx_agent_states_hotel_recovery": {
+                    "key": [("hotel_id", 1), ("recovery_status", 1)],
+                }
+            }
+
+        async def drop_index(self, name):
+            self.dropped.append(name)
+
+        async def create_indexes(self, indexes):
+            self.created.append(indexes)
+            return [index.document["name"] for index in indexes]
+
+    collections = {}
+
+    class Database:
+        def __getitem__(self, name):
+            return collections.setdefault(name, Collection())
+
+    await create_indexes(Database())
+
+    state_collection = collections["agent_states"]
+    assert state_collection.dropped == ["idx_agent_states_hotel_recovery"]
+    assert len(state_collection.created) == 1
