@@ -56,6 +56,123 @@ async def test_offer_hotel_rate_plans_rejects_invalid_hotel_without_pms(monkeypa
 
 
 @pytest.mark.asyncio
+async def test_rate_plan_availability_requires_same_plan_for_each_night(monkeypatch):
+    monkeypatch.setattr(
+        ratePlan_Selection_agent_tools,
+        "fetch_rate_plan_availability",
+        AsyncMock(return_value=[
+            {
+                "hotelRatePlanID": 4,
+                "roomTypeID": 7,
+                "rateDate": "2026-12-03",
+                "defaultRate": 180.0,
+            },
+            {
+                "hotelRatePlanID": 4,
+                "roomTypeID": 7,
+                "rateDate": "2026-12-04",
+                "defaultRate": 180.0,
+            },
+            {
+                "hotelRatePlanID": 9,
+                "roomTypeID": 7,
+                "rateDate": "2026-12-03",
+                "defaultRate": 150.0,
+            },
+            {
+                "hotelRatePlanID": 12,
+                "roomTypeID": 8,
+                "rateDate": "2026-12-04",
+                "defaultRate": 120.0,
+            },
+        ]),
+    )
+
+    result = await ratePlan_Selection_agent_tools.check_hotel_rate_plan_availability(
+        hotel_id=42,
+        start_date="2026-12-03",
+        end_date="2026-12-05",
+        room_type_id=7,
+        adults=2,
+        children=1,
+    )
+
+    assert result["success"] is True
+    assert result["available"] is True
+    assert result["rate_plan_ids"] == [4]
+    assert [plan["rate_plan_id"] for plan in result["rate_plans"]] == [4, 4]
+    assert result["stay"]["nights"] == 2
+
+
+@pytest.mark.asyncio
+async def test_rate_plan_availability_distinguishes_missing_night_from_api_error(monkeypatch):
+    monkeypatch.setattr(
+        ratePlan_Selection_agent_tools,
+        "fetch_rate_plan_availability",
+        AsyncMock(return_value=[{
+            "hotelRatePlanID": 4,
+            "roomTypeID": 7,
+            "rateDate": "2026-12-03",
+            "defaultRate": 180.0,
+        }]),
+    )
+
+    result = await ratePlan_Selection_agent_tools.check_hotel_rate_plan_availability(
+        hotel_id=42,
+        start_date="2026-12-03",
+        end_date="2026-12-05",
+        room_type_id=7,
+        adults=2,
+        children=0,
+    )
+
+    assert result["success"] is True
+    assert result["available"] is False
+    assert result["reason"] == "no_rate_plan_covers_entire_stay"
+    assert result["missing_dates"] == ["2026-12-04"]
+
+
+@pytest.mark.asyncio
+async def test_rate_plan_availability_rejects_rows_without_room_identity(monkeypatch):
+    monkeypatch.setattr(
+        ratePlan_Selection_agent_tools,
+        "fetch_rate_plan_availability",
+        AsyncMock(return_value=[{
+            "hotelRatePlanID": 4,
+            "rateDate": "2026-12-03",
+        }]),
+    )
+
+    result = await ratePlan_Selection_agent_tools.check_hotel_rate_plan_availability(
+        hotel_id=42,
+        start_date="2026-12-03",
+        end_date="2026-12-04",
+        room_type_id=7,
+        adults=2,
+        children=0,
+    )
+
+    assert result["success"] is False
+    assert result["available"] is False
+    assert "room type ID" in result["error"]
+
+
+@pytest.mark.asyncio
+async def test_rate_availability_query_uses_swagger_datetime_parameters(monkeypatch):
+    request = AsyncMock(return_value=[])
+    monkeypatch.setattr(ratePlan_Selection_agent_tools, "_get_pms_json", request)
+
+    await ratePlan_Selection_agent_tools.fetch_rate_plan_availability(
+        hotel_id=42,
+        start_date="2026-12-03",
+        end_date="2026-12-05",
+    )
+
+    assert request.await_args.kwargs["params"]["startDate"] == "2026-12-03T00:00:00"
+    assert request.await_args.kwargs["params"]["endDate"] == "2026-12-05T00:00:00"
+
+
+@pytest.mark.asyncio
 async def test_calculate_hotel_rate_normalizes_live_response(monkeypatch):
     fetch = AsyncMock(
         return_value={
@@ -179,6 +296,14 @@ async def test_select_hotel_rate_plan_rejects_invalid_id_without_pms(monkeypatch
     assert fetch.await_count == 0
 
 
+def test_rate_plan_agent_requires_availability_context_and_no_routing():
+    instructions = RatePlan_Selection_agent.RATE_PLAN_SELECTION_AGENT_INSTRUCTIONS
+    assert "independent rate-plan validator" in instructions
+    assert "confirmed stay dates and a room" in instructions
+    assert "Do not collect or alter availability" in instructions
+    assert "do not route to another agent" in instructions
+
+
 @pytest.mark.asyncio
 async def test_remove_hotel_rate_plan_is_unconfirmed():
     result = await ratePlan_Selection_agent_tools.remove_hotel_rate_plan(7)
@@ -200,6 +325,7 @@ async def test_remove_hotel_rate_plan_rejects_invalid_id():
 def test_rate_plan_agent_exports_tools():
     assert RatePlan_Selection_agent.RATE_PLAN_SELECTION_AGENT_NAME == "Rate Plan Selection"
     assert RatePlan_Selection_agent.RATE_PLAN_SELECTION_AGENT_TOOLS == (
+        ratePlan_Selection_agent_tools.check_hotel_rate_plan_availability,
         ratePlan_Selection_agent_tools.offer_hotel_rate_plans,
         ratePlan_Selection_agent_tools.calculate_hotel_rate,
         ratePlan_Selection_agent_tools.select_hotel_rate_plan,
