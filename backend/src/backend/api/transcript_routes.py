@@ -11,7 +11,7 @@ from backend.service.transcript_service import (
 )
 from backend.service.pms_email_service import send_pms_email
 
-router = APIRouter(prefix="/api", tags=["Chat Transcript"])
+router = APIRouter(prefix="/transcript", tags=["Chat Transcript"])
 
 class EmailTranscriptRequest(BaseModel):
     email: str
@@ -74,7 +74,7 @@ async def send_chat_transcript_email(payload: TranscriptCreateRequest):
     if not email_res.get("success", False):
         raise HTTPException(
             status_code=502,
-            detail=f"Failed to deliver email through PMS service: {email_res.get('error', 'Unknown error')}"
+            detail=f"Failed to deliver email : {email_res.get('error', 'Unknown error')}"
         )
 
     return EmailTranscriptResponse(
@@ -85,7 +85,7 @@ async def send_chat_transcript_email(payload: TranscriptCreateRequest):
         email_result=email_res
     )
 
-@router.get("/transcript/{transcript_id}")
+@router.get("/{transcript_id}")
 async def get_transcript_view(
     transcript_id: str,
     download: bool = Query(False, description="Whether to trigger download attachment of .txt file")
