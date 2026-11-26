@@ -20,6 +20,7 @@ from backend.config import (
     WORKER_READY_TIMEOUT_SECONDS,
 )
 from backend.db.database import db_manager
+from backend.models.documents import ChatSessionDocument
 from backend.models.chat_session import CoordinatorStatus
 from backend.timing import timed
 
@@ -255,18 +256,14 @@ class SessionManager:
         # Update chat_sessions collection in DB
         db = db_manager.db
         if db is not None:
-            await db["chat_sessions"].update_one(
-                {"hotel_id": hotel_id, "session_id": session_id},
-                {
-                    "$set": {
-                        "coordinator_pid": proc.pid,
-                        "coordinator_host": self.hostname,
-                        "coordinator_status": CoordinatorStatus.RUNNING.value,
-                        "last_active_at": datetime.now(timezone.utc),
-                    }
-                },
-                upsert=True,
-            )
+            session = await ChatSessionDocument.find_one({"hotel_id": hotel_id, "session_id": session_id})
+            if session is None:
+                session = ChatSessionDocument(hotel_id=hotel_id, session_id=session_id)
+            session.coordinator_pid = proc.pid
+            session.coordinator_host = self.hostname
+            session.coordinator_status = CoordinatorStatus.RUNNING
+            session.last_active_at = datetime.now(timezone.utc)
+            await session.save()
 
         # Wait for worker "ready" signal, and surface early exits instead of
         # leaving the request waiting on a dead subprocess.
@@ -331,15 +328,11 @@ class SessionManager:
             await act.terminate()
             db = db_manager.db
             if db is not None:
-                await db["chat_sessions"].update_one(
-                    {"session_id": session_id},
-                    {
-                        "$set": {
-                            "coordinator_status": CoordinatorStatus.STOPPED.value,
-                            "coordinator_pid": None,
-                        }
-                    },
-                )
+                session = await ChatSessionDocument.find_one({"session_id": session_id})
+                if session is not None:
+                    session.coordinator_status = CoordinatorStatus.STOPPED
+                    session.coordinator_pid = None
+                    await session.save()
 
 
 # Default global session manager

@@ -18,6 +18,7 @@ import logging
 from typing import Any
 
 from backend.db.database import db_manager
+from backend.models.documents import AgentDocument, document_dict
 from backend.governance.injection_detector import detect_prompt_injection
 from backend.agents.default.Availability_Check_agent import (
     AVAILABILITY_CHECK_AGENT_INSTRUCTIONS,
@@ -169,8 +170,7 @@ def get_default_agent_catalog(ctx: SessionContext) -> dict[str, AgentDescriptor]
 
 async def load_specialized_agents(ctx: SessionContext) -> SpecializedLoadResult:
     """Loads active approved specialized agents for this hotel from MongoDB."""
-    db = ctx.db if ctx.db is not None else db_manager.db
-    if db is None:
+    if ctx.db is None and db_manager.db is None:
         logger.warning(
             "Specialized agents not loaded: database unavailable (hotel_id=%s)",
             ctx.hotel_id,
@@ -178,12 +178,13 @@ async def load_specialized_agents(ctx: SessionContext) -> SpecializedLoadResult:
         return SpecializedLoadResult(agents=[], ok=False)
 
     try:
-        collection = db["agents"]
-        cursor = collection.find({
+        cursor = AgentDocument.find({
             "hotel_id": ctx.hotel_id,
             "agent_type": "specialized",
             "status": "live",
         })
+        if hasattr(cursor, "limit"):
+            cursor = cursor.limit(100)
     except Exception as exc:
         logger.warning(
             "Specialized agents not loaded: query failed (hotel_id=%s, reason=%s)",
@@ -195,7 +196,9 @@ async def load_specialized_agents(ctx: SessionContext) -> SpecializedLoadResult:
     agents: list[AgentDescriptor] = []
     skipped: list[dict[str, Any]] = []
     try:
-        async for doc in cursor:
+        docs = await cursor.to_list()
+        for raw_doc in docs:
+            doc = document_dict(raw_doc)
             agent_id = str(doc.get("_id", ""))
             name = str(doc.get("name", "specialized_agent")).strip()
             try:

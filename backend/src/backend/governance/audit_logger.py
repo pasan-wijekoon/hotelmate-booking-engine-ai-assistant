@@ -6,6 +6,7 @@ Complies with FR-168 and NFR-42 (tamper-evident audit logging with masked PII).
 import logging
 from typing import Any
 from backend.db.database import db_manager
+from backend.models.documents import GuardrailLogDocument
 from backend.models.guardrail_log import GuardrailDecision, GuardrailAction, GuardrailType
 from backend.governance.masking import mask_all_sensitive
 
@@ -59,7 +60,7 @@ class AuditLogger:
         db = db_manager.db
         if db is not None:
             try:
-                await db["guardrail_logs"].insert_one(decision.model_dump())
+                await GuardrailLogDocument(**decision.model_dump()).insert()
             except Exception as exc:
                 logger.error("Failed to write guardrail log to DB: %s", exc)
 
