@@ -17,6 +17,7 @@ from backend.service.state_service import (
 from backend.tools.default_agent_tools.common import (
     validate_description,
     validate_positive_int,
+    parse_iso_date,
     validate_stay_dates,
     success_envelope,
     error_envelope,
@@ -49,6 +50,11 @@ def test_validators():
 
     with pytest.raises(ValueError, match="must be after"):
         validate_stay_dates("2026-12-05", "2026-12-01")
+
+    assert parse_iso_date("2026-12-4", "check_in").isoformat() == "2026-12-04"
+    assert parse_iso_date("2026/12/4", "check_in").isoformat() == "2026-12-04"
+    with pytest.raises(ValueError, match="year-first"):
+        parse_iso_date("12/4/2026", "check_in")
 
 
 def test_envelopes():
@@ -125,3 +131,105 @@ async def test_state_service_ownership_and_conflict():
             updates={"selected_package_ids": [10]},
             writer_name="upselling",
         )
+
+
+@pytest.mark.asyncio
+async def test_state_service_get_state_and_retry_shared_update():
+    state_doc = {
+        "hotel_id": 1,
+        "session_id": "s1",
+        "version": 1,
+        "shared": {},
+        "booking_flow": {},
+    }
+    collection = MagicMock()
+    collection.find_one = AsyncMock(side_effect=lambda query: dict(state_doc))
+    calls = 0
+
+    async def find_one_and_update(query, update, return_document=True):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            state_doc["version"] += 1
+            return None
+        state_doc["version"] += 1
+        state_doc["shared"].update({
+            key.removeprefix("shared."): value
+            for key, value in update["$set"].items()
+            if key.startswith("shared.")
+        })
+        return dict(state_doc)
+
+    collection.find_one_and_update = AsyncMock(side_effect=find_one_and_update)
+    state_svc = StateService(db_client={"agent_states": collection})
+
+    parsed = await state_svc.get_state("s1", hotel_id=1)
+    assert parsed is not None
+    assert parsed.session_id == "s1"
+
+    result = await state_svc.apply_shared_updates(
+        hotel_id=1,
+        session_id="s1",
+        updates={"adults": 2},
+        writer_name="availability_check",
+    )
+    assert result["version"] == 3
+    assert result["shared"]["adults"] == 2
+    assert collection.find_one_and_update.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_state_service_logs_and_surfaces_ownership_error(caplog):
+    collection = MagicMock()
+    collection.find_one = AsyncMock(return_value={
+        "hotel_id": 1,
+        "session_id": "s1",
+        "version": 1,
+    })
+    state_svc = StateService(db_client={"agent_states": collection})
+
+    with pytest.raises(FieldOwnershipError):
+        await state_svc.apply_shared_updates(
+            hotel_id=1,
+            session_id="s1",
+            updates={"check_in": "2026-12-01"},
+            writer_name="upselling",
+        )
+    assert "ownership violation" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_state_service_caps_compact_trace_entries():
+    state_doc = {
+        "hotel_id": 1,
+        "session_id": "s1",
+        "version": 1,
+        "trace": [],
+    }
+    collection = MagicMock()
+    collection.find_one = AsyncMock(return_value=state_doc)
+
+    async def find_one_and_update(query, update, return_document=True):
+        state_doc["trace"].extend(update["$push"]["trace"]["$each"])
+        state_doc["trace"] = state_doc["trace"][update["$push"]["trace"]["$slice"]:]
+        state_doc["version"] += 1
+        return state_doc
+
+    collection.find_one_and_update = AsyncMock(side_effect=find_one_and_update)
+    state_svc = StateService(db_client={"agent_states": collection})
+    entries = [
+        {
+            "ts": f"2026-12-01T00:00:{index:02d}+00:00",
+            "tool": "check_availability",
+            "ok": True,
+            "kind": "ok",
+            "summary": f"Observation {index}",
+        }
+        for index in range(25)
+    ]
+
+    await state_svc.append_trace_entries(1, "s1", entries)
+
+    assert len(state_doc["trace"]) == 20
+    assert state_doc["trace"][0]["summary"] == "Observation 5"
+    assert state_doc["trace"][-1]["summary"] == "Observation 24"

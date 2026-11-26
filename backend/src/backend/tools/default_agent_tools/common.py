@@ -21,7 +21,11 @@ class SessionContext:
     db: Any = None
 
 
-def success_envelope(data: Any = None, meta: dict[str, Any] | None = None) -> dict[str, Any]:
+def success_envelope(
+    data: Any = None,
+    meta: dict[str, Any] | None = None,
+    state_writes: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Uniform success response envelope."""
     res = {
         "success": True,
@@ -30,18 +34,31 @@ def success_envelope(data: Any = None, meta: dict[str, Any] | None = None) -> di
     }
     if meta is not None:
         res["meta"] = meta
+    if state_writes is not None:
+        res["state_writes"] = state_writes
     return res
 
 
-def error_envelope(code: str, message: str, meta: dict[str, Any] | None = None) -> dict[str, Any]:
+def error_envelope(
+    code: str,
+    message: str,
+    meta: dict[str, Any] | None = None,
+    kind: str | None = None,
+    retryable: bool | None = None,
+) -> dict[str, Any]:
     """Uniform error response envelope."""
+    error = {
+        "code": code,
+        "message": message,
+    }
+    if kind is not None:
+        error["kind"] = kind
+    if retryable is not None:
+        error["retryable"] = retryable
     res = {
         "success": False,
         "data": None,
-        "error": {
-            "code": code,
-            "message": message,
-        },
+        "error": error,
     }
     if meta is not None:
         res["meta"] = meta
@@ -63,17 +80,26 @@ def validate_non_negative_int(value: Any, field_name: str) -> int:
 
 
 def parse_iso_date(value: Any, field_name: str) -> date:
-    """Parse string to ISO date."""
+    """Parse a year-first date, accepting padded or unpadded month/day values."""
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{field_name} is required.")
     raw = value.strip()
-    try:
-        return date.fromisoformat(raw[:10])
-    except ValueError:
+    match = re.fullmatch(r"(\d{4})([-/])(\d{1,2})\2(\d{1,2})", raw)
+    if match:
+        year, _, month, day = match.groups()
         try:
-            return datetime.fromisoformat(raw.replace("Z", "+00:00")).date()
+            return date(int(year), int(month), int(day))
         except ValueError as exc:
-            raise ValueError(f"{field_name} must be an ISO date (YYYY-MM-DD).") from exc
+            raise ValueError(
+                f"{field_name} must be a valid year-first date (YYYY-MM-DD)."
+            ) from exc
+    try:
+        return datetime.fromisoformat(raw.replace("Z", "+00:00")).date()
+    except ValueError:
+        raise ValueError(
+            f"{field_name} must use the year-first format YYYY-MM-DD; "
+            "ambiguous dates such as 12/4/2026 are not accepted."
+        ) from None
 
 
 def validate_stay_dates(check_in: str, check_out: str) -> tuple[date, date]:

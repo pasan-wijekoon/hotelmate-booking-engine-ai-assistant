@@ -112,7 +112,188 @@ class PmsClient:
         try:
             return response.json()
         except ValueError as exc:
+            if not response.text.strip():
+                return {}
             raise PmsBadPayload("HotelMate PMS response was not valid JSON.") from exc
+
+    async def patch_json(
+        self,
+        path: str,
+        json_data: Any = None,
+        params: Mapping[str, Any] | None = None,
+    ) -> Any:
+        url = f"{self.base_url}{path}" if path.startswith("/") else f"{self.base_url}/{path}"
+        headers = self._headers()
+        headers["Content-Type"] = "application/json"
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
+                response = await client.patch(url, headers=headers, json=json_data, params=params)
+        except httpx.TimeoutException as exc:
+            raise PmsTimeout() from exc
+        except httpx.RequestError as exc:
+            raise PmsUnavailable(f"Network error contacting HotelMate PMS: {exc}") from exc
+
+        if not response.is_success:
+            raise PmsHttpError(response.status_code, response.text[:200])
+
+        try:
+            return response.json()
+        except ValueError as exc:
+            if not response.text.strip():
+                return {}
+            raise PmsBadPayload("HotelMate PMS response was not valid JSON.") from exc
+
+    async def put_json(
+        self,
+        path: str,
+        json_data: Any = None,
+        params: Mapping[str, Any] | None = None,
+    ) -> Any:
+        url = f"{self.base_url}{path}" if path.startswith("/") else f"{self.base_url}/{path}"
+        headers = self._headers()
+        headers["Content-Type"] = "application/json"
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
+                response = await client.put(url, headers=headers, json=json_data, params=params)
+        except httpx.TimeoutException as exc:
+            raise PmsTimeout() from exc
+        except httpx.RequestError as exc:
+            raise PmsUnavailable(f"Network error contacting HotelMate PMS: {exc}") from exc
+
+        if not response.is_success:
+            raise PmsHttpError(response.status_code, response.text[:200])
+
+        try:
+            return response.json()
+        except ValueError as exc:
+            if not response.text.strip():
+                return {}
+            raise PmsBadPayload("HotelMate PMS response was not valid JSON.") from exc
+
+    # Typed helpers mapped to Swagger endpoints
+    async def get_ibe_policies(self, hotel_id: int) -> dict[str, Any]:
+        """GET /api/ibe/hotels/{hotelId}/ibe-policies"""
+        res = await self.get_json(f"/api/ibe/hotels/{hotel_id}/ibe-policies")
+        return res if isinstance(res, dict) else {}
+
+    async def get_room_type_availability(self, hotel_id: int) -> list[dict[str, Any]]:
+        """GET /api/ibe/room-type-availability"""
+        res = await self.get_json("/api/ibe/room-type-availability", params={"hotelId": hotel_id})
+        return res if isinstance(res, list) else []
+
+    async def get_hotel_room_types(self, hotel_id: int) -> list[dict[str, Any]]:
+        """GET /api/hotelroomtype/hotel/{hotelId}"""
+        res = await self.get_json(f"/api/hotelroomtype/hotel/{hotel_id}")
+        return res if isinstance(res, list) else []
+
+    async def get_hotel_rateplans_availability(
+        self,
+        hotel_id: int,
+        start_date: str,
+        end_date: str,
+        rate_code_id: int | None = None,
+        currency_code: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """GET /api/hotelrateplans/availability/{hotelId}"""
+        params: dict[str, Any] = {"startDate": start_date, "endDate": end_date}
+        if rate_code_id is not None:
+            params["rateCodeId"] = rate_code_id
+        if currency_code:
+            params["currencyCode"] = currency_code
+        res = await self.get_json(f"/api/hotelrateplans/availability/{hotel_id}", params=params)
+        return res if isinstance(res, list) else []
+
+    async def get_available_rooms(
+        self,
+        hotel_id: int,
+        room_type_id: int,
+        check_in: str,
+        check_out: str,
+    ) -> list[dict[str, Any]]:
+        """GET /api/roomtype/available-rooms"""
+        params = {
+            "hotelId": hotel_id,
+            "hotelRoomTypeId": room_type_id,
+            "checkInDate": check_in,
+            "checkOutDate": check_out,
+        }
+        res = await self.get_json("/api/roomtype/available-rooms", params=params)
+        return res if isinstance(res, list) else []
+
+    async def get_hotel_meal_allocations(self, hotel_id: int) -> list[dict[str, Any]]:
+        """GET /api/hotelmealallocation/by-hotel/{hotelId}"""
+        res = await self.get_json(f"/api/hotelmealallocation/by-hotel/{hotel_id}")
+        if isinstance(res, list):
+            return res
+        if isinstance(res, dict):
+            return [res]
+        return []
+
+    async def get_meal_plans(self) -> list[dict[str, Any]]:
+        """GET /api/mealplan"""
+        res = await self.get_json("/api/mealplan")
+        return res if isinstance(res, list) else []
+
+    async def get_meal_plan_detail(self, meal_plan_id: int) -> dict[str, Any]:
+        """GET /api/mealplan/{mealPlanId}"""
+        res = await self.get_json(f"/api/mealplan/{meal_plan_id}")
+        return res if isinstance(res, dict) else {}
+
+    async def get_packages(self, hotel_id: int, package_type: str | None = None) -> list[dict[str, Any]]:
+        """GET /api/package"""
+        params: dict[str, Any] = {"hotelId": hotel_id}
+        if package_type:
+            params["packageType"] = package_type
+        res = await self.get_json("/api/package", params=params)
+        return res if isinstance(res, list) else []
+
+    async def get_hotel_ipg(self, hotel_id: int) -> list[dict[str, Any]]:
+        """GET /api/hotelipg/by-hotel/{hotelId}"""
+        try:
+            res = await self.get_json(f"/api/hotelipg/by-hotel/{hotel_id}")
+            if isinstance(res, list):
+                return res
+            if isinstance(res, dict):
+                return [res]
+        except Exception:
+            pass
+        # Fallback to /api/hotelipg?hotelId=
+        res = await self.get_json("/api/hotelipg", params={"hotelId": hotel_id})
+        if isinstance(res, list):
+            return res
+        if isinstance(res, dict):
+            for key in ("data", "result", "items", "hotelIPGs"):
+                if isinstance(res.get(key), list):
+                    return res[key]
+            return [res]
+        return []
+
+    async def create_payplus_session(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """POST /api/payplus/payment-session"""
+        res = await self.post_json("/api/payplus/payment-session", json_data=payload)
+        return res if isinstance(res, dict) else {}
+
+    async def update_reservation_status(self, reservation_id: int, status: str) -> dict[str, Any]:
+        """PATCH /api/reservation/{reservationId}/status"""
+        res = await self.patch_json(f"/api/reservation/{reservation_id}/status", json_data=status)
+        return res if isinstance(res, dict) else {}
+
+    async def send_simple_email(
+        self,
+        to_email: str,
+        subject: str,
+        body: str,
+        is_html: bool = True,
+    ) -> dict[str, Any]:
+        """POST /api/email/send-simple"""
+        params = {
+            "toEmail": to_email,
+            "subject": subject,
+            "body": body,
+            "isHtml": is_html,
+        }
+        res = await self.post_json("/api/email/send-simple", params=params)
+        return res if isinstance(res, dict) else {}
 
 
 # Default global instance
