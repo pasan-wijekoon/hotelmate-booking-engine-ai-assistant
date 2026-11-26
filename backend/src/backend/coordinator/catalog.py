@@ -17,27 +17,27 @@ from dataclasses import dataclass, field
 import logging
 from typing import Any
 
-from backend.db.database import db_manager
-from backend.models.documents import AgentDocument, document_dict
-from backend.governance.injection_detector import detect_prompt_injection
-from backend.agents.default.Availability_Check_agent import (
+from backend.agents.Availability_Check_agent import (
     AVAILABILITY_CHECK_AGENT_INSTRUCTIONS,
 )
-from backend.agents.default.MealPlan_Selection_agent import (
+from backend.agents.MealPlan_agent import (
     MEAL_PLAN_SELECTION_AGENT_INSTRUCTIONS,
 )
-from backend.agents.default.RatePlan_Selection_agent import (
+from backend.agents.RatePlan_agent import (
     RATE_PLAN_SELECTION_AGENT_INSTRUCTIONS,
+)
+from backend.agents.Upselling_agent import (
+    UPSELLING_AGENT_INSTRUCTIONS,
 )
 from backend.agents.default.booking_agent import (
     BOOKING_AGENT_INSTRUCTIONS,
 )
-from backend.agents.default.Upselling_agent import (
-    UPSELLING_AGENT_INSTRUCTIONS,
-)
 from backend.agents.default.payment_agent import (
     PAYMENT_AGENT_INSTRUCTIONS,
 )
+from backend.db.database import db_manager
+from backend.governance.injection_detector import detect_prompt_injection
+from backend.models.documents import AgentDocument, document_dict
 
 from backend.tools.default_agent_tools.common import (
     SessionContext,

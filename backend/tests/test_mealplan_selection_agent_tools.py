@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from backend.agents.default import MealPlan_Selection_agent
+from backend.agents import MealPlan_agent
 from backend.tools.default_agent_tools import mealplan_selection_agent_tools
 from backend.tools.default_agent_tools.common import SessionContext
 
@@ -200,8 +200,8 @@ async def test_remove_hotel_meal_plan_rejects_invalid_id():
 
 
 def test_meal_plan_agent_exports_tools():
-    assert MealPlan_Selection_agent.MEAL_PLAN_SELECTION_AGENT_NAME == "Meal Plan Selection"
-    assert MealPlan_Selection_agent.MEAL_PLAN_SELECTION_AGENT_TOOLS == (
+    assert MealPlan_agent.MEAL_PLAN_SELECTION_AGENT_NAME == "Meal Plan Selection"
+    assert MealPlan_agent.MEAL_PLAN_SELECTION_AGENT_TOOLS == (
         mealplan_selection_agent_tools.offer_hotel_meal_plans,
         mealplan_selection_agent_tools.select_hotel_meal_plan,
         mealplan_selection_agent_tools.remove_hotel_meal_plan,
@@ -209,7 +209,7 @@ def test_meal_plan_agent_exports_tools():
 
 
 def test_meal_plan_agent_is_independent_of_availability_routing():
-    instructions = MealPlan_Selection_agent.MEAL_PLAN_SELECTION_AGENT_INSTRUCTIONS
+    instructions = MealPlan_agent.MEAL_PLAN_SELECTION_AGENT_INSTRUCTIONS
     assert "independent meal-plan validator" in instructions
     assert "do not collect, change" in instructions
     assert "do not route to another agent" in instructions

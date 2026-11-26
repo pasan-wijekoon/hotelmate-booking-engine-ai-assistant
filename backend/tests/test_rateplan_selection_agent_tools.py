@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from backend.agents.default import RatePlan_Selection_agent
+from backend.agents import RatePlan_agent
 from backend.tools.default_agent_tools import ratePlan_Selection_agent_tools
 
 
@@ -297,7 +297,7 @@ async def test_select_hotel_rate_plan_rejects_invalid_id_without_pms(monkeypatch
 
 
 def test_rate_plan_agent_requires_availability_context_and_no_routing():
-    instructions = RatePlan_Selection_agent.RATE_PLAN_SELECTION_AGENT_INSTRUCTIONS
+    instructions = RatePlan_agent.RATE_PLAN_SELECTION_AGENT_INSTRUCTIONS
     assert "independent rate-plan validator" in instructions
     assert "confirmed stay dates and a room" in instructions
     assert "Do not collect or alter availability" in instructions
@@ -323,8 +323,8 @@ async def test_remove_hotel_rate_plan_rejects_invalid_id():
 
 
 def test_rate_plan_agent_exports_tools():
-    assert RatePlan_Selection_agent.RATE_PLAN_SELECTION_AGENT_NAME == "Rate Plan Selection"
-    assert RatePlan_Selection_agent.RATE_PLAN_SELECTION_AGENT_TOOLS == (
+    assert RatePlan_agent.RATE_PLAN_SELECTION_AGENT_NAME == "Rate Plan Selection"
+    assert RatePlan_agent.RATE_PLAN_SELECTION_AGENT_TOOLS == (
         ratePlan_Selection_agent_tools.check_hotel_rate_plan_availability,
         ratePlan_Selection_agent_tools.offer_hotel_rate_plans,
         ratePlan_Selection_agent_tools.calculate_hotel_rate,

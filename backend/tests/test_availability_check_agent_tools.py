@@ -10,7 +10,7 @@ Verifies compliance with Availability_agent_Flow.svg:
 from unittest.mock import AsyncMock
 import pytest
 
-from backend.agents.default import Availability_Check_agent
+from backend.agents import Availability_Check_agent
 from backend.tools.default_agent_tools import availability_check_agent_tools
 from backend.tools.default_agent_tools.common import SessionContext
 from backend.service.pms_client import PmsTimeout
