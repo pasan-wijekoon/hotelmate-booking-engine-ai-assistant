@@ -10,6 +10,8 @@ from pymongo.errors import DuplicateKeyError
 
 from backend.db.database import db_manager
 from backend.models.agent_state import AgentState, SharedState, BookingFlow, BookingFlowStep
+from backend.models.documents import AgentStateDocument, document_dict
+from beanie.odm.queries.update import UpdateResponse
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +85,7 @@ class StateService:
         db = self._db_client if self._db_client is not None else db_manager.db
         if db is None:
             raise RuntimeError("Database connection not initialized.")
-        return db["agent_states"]
+        return AgentStateDocument
 
     async def get_state(
         self,
@@ -95,7 +97,7 @@ class StateService:
         if hotel_id is not None:
             query["hotel_id"] = hotel_id
         doc = await self.collection.find_one(query)
-        return AgentState.model_validate(doc) if doc is not None else None
+        return AgentState.model_validate(document_dict(doc)) if doc is not None else None
 
     async def get_or_create(self, hotel_id: int, session_id: str) -> dict[str, Any]:
         """Fetch the session's state document, creating a default one if it does not exist.
@@ -105,7 +107,7 @@ class StateService:
         query = {"hotel_id": hotel_id, "session_id": session_id}
         doc = await self.collection.find_one(query)
         if doc is not None:
-            return doc
+            return document_dict(doc)
 
         new_state = AgentState(
             hotel_id=hotel_id,
@@ -116,19 +118,16 @@ class StateService:
         )
         # Never send "_id": null. MongoDB allows only one document with a null _id,
         # so every session after the first would fail with a duplicate-key error.
-        doc_data = new_state.model_dump(by_alias=True, exclude={"id"})
-        doc_data.pop("_id", None)
-
         try:
-            await self.collection.insert_one(doc_data)
-            return doc_data
+            saved = await AgentStateDocument(**new_state.model_dump(exclude={"id"})).insert()
+            return document_dict(saved)
         except DuplicateKeyError:
             # Concurrent insert for the same session: the document exists now.
             doc = await self.collection.find_one(query)
             if doc is None:
                 logger.error("Could not create agent state for session %s.", session_id)
                 raise
-            return doc
+            return document_dict(doc)
 
     async def update_shared_state(
         self,
@@ -165,24 +164,17 @@ class StateService:
             set_fields["shared.meal_plan"] = None
             set_fields["shared.selected_package_ids"] = []
 
-        result = await self.collection.find_one_and_update(
-            {
+        result = await self.collection.find_one({
                 "hotel_id": hotel_id,
                 "session_id": session_id,
                 "version": expected_version,
-            },
-            {
-                "$set": set_fields,
-                "$inc": {"version": 1},
-            },
-            return_document=True,
-        )
+            }).update({"$set": set_fields, "$inc": {"version": 1}}).find_one(UpdateResponse.NEW_DOCUMENT)
 
         if result is None:
             raise StateConflictError(
                 f"State update conflict for session {session_id} (version {expected_version} mismatch)."
             )
-        return result
+        return document_dict(AgentStateDocument.model_validate(result))
 
     async def apply_shared_updates(
         self,
@@ -241,22 +233,15 @@ class StateService:
 
         for attempt in range(max_retries):
             doc = await self.get_or_create(hotel_id, session_id)
-            result = await self.collection.find_one_and_update(
-                {
+            result = await self.collection.find_one({
                     "hotel_id": hotel_id,
                     "session_id": session_id,
                     "version": doc["version"],
-                },
-                {
+                }).update({
                     "$push": {"trace": {"$each": list(entries), "$slice": -max_entries}},
-                    "$set": {
-                        "updated_by": "coordinator",
-                        "updated_at": datetime.now(timezone.utc),
-                    },
+                    "$set": {"updated_by": "coordinator", "updated_at": datetime.now(timezone.utc)},
                     "$inc": {"version": 1},
-                },
-                return_document=True,
-            )
+                }).find_one(UpdateResponse.NEW_DOCUMENT)
             if result is not None:
                 return
             if attempt + 1 == max_retries:
@@ -300,7 +285,7 @@ class StateService:
         if next_step is not None:
             if isinstance(next_step, BookingFlowStep):
                 next_step = next_step.value
-            current_step = (current.get("booking_flow") or {}).get("step")
+            current_step = current.booking_flow.step if isinstance(current, AgentStateDocument) else (current.get("booking_flow") or {}).get("step")
             if isinstance(current_step, BookingFlowStep):
                 current_step = current_step.value
             if next_step != current_step and next_step not in _BOOKING_FLOW_NEXT.get(current_step, set()):
@@ -314,24 +299,17 @@ class StateService:
         set_fields["updated_by"] = writer_name
         set_fields["updated_at"] = datetime.now(timezone.utc)
 
-        result = await self.collection.find_one_and_update(
-            {
+        result = await self.collection.find_one({
                 "hotel_id": hotel_id,
                 "session_id": session_id,
                 "version": expected_version,
-            },
-            {
-                "$set": set_fields,
-                "$inc": {"version": 1},
-            },
-            return_document=True,
-        )
+            }).update({"$set": set_fields, "$inc": {"version": 1}}).find_one(UpdateResponse.NEW_DOCUMENT)
 
         if result is None:
             raise StateConflictError(
                 f"Booking flow update conflict for session {session_id} (version {expected_version} mismatch)."
             )
-        return result
+        return document_dict(AgentStateDocument.model_validate(result))
 
     async def apply_booking_updates(
         self,

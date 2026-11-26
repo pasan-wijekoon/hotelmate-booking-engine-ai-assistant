@@ -15,5 +15,9 @@ async def get_specialized_agents_from_db(
     query: dict[str, Any] = {"agent_type": _SPECIALIZED}
     if hotel_id is not None:
         query["hotel_id"] = hotel_id
-    cursor = collection.find(query).sort("name", 1)
-    return await cursor.to_list(length=100)
+    from backend.models.documents import document_dict
+    cursor = collection.find(query).sort("name")
+    if hasattr(cursor, "limit"):
+        cursor = cursor.limit(100)
+    docs = await cursor.to_list()
+    return [document_dict(doc) if hasattr(doc, "model_dump") else doc for doc in docs]
