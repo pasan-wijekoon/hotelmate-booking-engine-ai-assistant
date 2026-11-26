@@ -1,7 +1,6 @@
 import logging
 
 from pymongo import ASCENDING, DESCENDING, IndexModel
-from motor.motor_asyncio import AsyncIOMotorDatabase
 
 logger = logging.getLogger(__name__)
 
@@ -143,58 +142,26 @@ INDEX_DEFINITIONS: dict[str, list[IndexModel]] = {
 }
 
 
-async def create_indexes(db: AsyncIOMotorDatabase) -> None:
-    """Create all required compound and unique indexes for the platform collections."""
-    logger.info("Initializing MongoDB indexes...")
+async def create_indexes(db) -> None:
+    """Reconcile configured index declarations for Beanie-backed collections."""
+    logger.info("Creating Beanie indexes for configured persistence documents...")
     for collection_name, indexes in INDEX_DEFINITIONS.items():
+        collection = db[collection_name]
         try:
-            collection = db[collection_name]
-            existing_indexes = await collection.index_information()
-
+            existing = await collection.index_information()
             for index in indexes:
-                index_document = index.document
-                index_name = index_document["name"]
-                expected_keys = _normalize_index_keys(index_document["key"])
-
-                existing = existing_indexes.get(index_name)
-                if existing is not None:
-                    existing_keys = _normalize_index_keys(existing.get("key", []))
-                    existing_options = {
-                        "unique": existing.get("unique", False),
-                        "partialFilterExpression": existing.get("partialFilterExpression"),
-                    }
-                    desired_options = {
-                        "unique": index_document.get("unique", False),
-                        "partialFilterExpression": index_document.get("partialFilterExpression"),
-                    }
-                    if existing_keys != expected_keys or existing_options != desired_options:
-                        logger.warning(
-                            "Dropping stale index '%s' on '%s' with keys %s/options %s; "
-                            "expected keys %s/options %s.",
-                            index_name,
-                            collection_name,
-                            existing_keys,
-                            existing_options,
-                            expected_keys,
-                            desired_options,
-                        )
-                        await collection.drop_index(index_name)
-
-                for existing_name, existing_info in existing_indexes.items():
-                    if existing_name == index_name or existing_name == "_id_":
-                        continue
-                    if _normalize_index_keys(existing_info.get("key", [])) == expected_keys:
-                        logger.warning(
-                            "Dropping legacy index '%s' on '%s' because keys %s conflict "
-                            "with desired index '%s'.",
-                            existing_name,
-                            collection_name,
-                            expected_keys,
-                            index_name,
-                        )
-                        await collection.drop_index(existing_name)
-
-            result = await collection.create_indexes(indexes)
-            logger.info(f"Created indexes for '{collection_name}': {result}")
-        except Exception as e:
-            logger.error(f"Failed to create indexes for '{collection_name}': {e}")
+                spec = index.document
+                name = spec["name"]
+                info = existing.get(name)
+                if info is not None and (
+                    _normalize_index_keys(info.get("key", [])) != _normalize_index_keys(spec["key"])
+                    or info.get("unique", False) != spec.get("unique", False)
+                    or info.get("partialFilterExpression") != spec.get("partialFilterExpression")
+                ):
+                    await collection.drop_index(name)
+                for old_name, old_info in existing.items():
+                    if old_name not in {name, "_id_"} and _normalize_index_keys(old_info.get("key", [])) == _normalize_index_keys(spec["key"]):
+                        await collection.drop_index(old_name)
+            await collection.create_indexes(indexes)
+        except Exception as exc:
+            logger.error("Could not reconcile indexes for '%s': %s", collection_name, exc)

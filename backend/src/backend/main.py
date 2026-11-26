@@ -7,7 +7,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.runtime import configure_asyncio_for_subprocesses, should_enable_reload
 from backend.config import ALLOWED_ORIGINS, HOST, PORT
 from backend.db.database import connect_to_mongo, close_mongo_connection, db_manager
-from backend.db.indexes import create_indexes
 from backend.api.transcript_routes import router as transcript_router
 from backend.api.control_panel_auth_routes import router as control_panel_auth_router
 from backend.api.hotel_information_routes import router as hotel_information_router
@@ -32,8 +31,6 @@ configure_asyncio_for_subprocesses()
 async def lifespan(app: FastAPI):
     # Startup: Connect to MongoDB and initialize indexes
     await connect_to_mongo()
-    if db_manager.db is not None:
-        await create_indexes(db_manager.db)
     
     # Validate LLM connectivity (non-blocking)
     logger.info("Validating LLM configuration...")
