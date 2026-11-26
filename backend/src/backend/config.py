@@ -19,6 +19,7 @@ raw_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://localho
 ALLOWED_ORIGINS: list[str] = [origin.strip() for origin in raw_origins.split(",") if origin.strip()]
 
 HOTEL_NAME: str = os.getenv("HOTEL_NAME", "").strip()
+HOTEL_TIMEZONE: str = os.getenv("HOTEL_TIMEZONE", "Asia/Colombo").strip()
 
 # MongoDB Configuration
 MONGODB_URL: str = os.getenv("MONGODB_URL", "mongodb://localhost:27017")
@@ -56,12 +57,21 @@ NVIDIA_BASE_URL: str = os.getenv(
 MAX_CHAT_PROCESSES: int = int(os.getenv("MAX_CHAT_PROCESSES", "50"))
 CHAT_PROCESS_IDLE_TIMEOUT_SECONDS: int = int(os.getenv("CHAT_PROCESS_IDLE_TIMEOUT_SECONDS", "900"))  # 15 minutes
 MAX_COORDINATOR_STEPS: int = int(os.getenv("MAX_COORDINATOR_STEPS", "10"))
-MAX_DELEGATIONS_PER_RUN: int = int(os.getenv("MAX_DELEGATIONS_PER_RUN", "4"))
+MAX_DELEGATIONS_PER_RUN: int = int(os.getenv("MAX_DELEGATIONS_PER_RUN", "6"))
 MAX_IDENTICAL_TOOL_CALLS: int = int(os.getenv("MAX_IDENTICAL_TOOL_CALLS", "2"))
 RUN_TIMEOUT_SECONDS: float = float(os.getenv("RUN_TIMEOUT_SECONDS", "60.0"))
 TOOL_TIMEOUT_SECONDS: float = float(os.getenv("TOOL_TIMEOUT_SECONDS", "20.0"))
 WORKER_READY_TIMEOUT_SECONDS: float = float(os.getenv("WORKER_READY_TIMEOUT_SECONDS", "30.0"))
 MAX_CHAT_HISTORY_MESSAGES: int = int(os.getenv("MAX_CHAT_HISTORY_MESSAGES", "20"))
+
+# Two-level ReAct runtime
+AGENT_LEVEL_REACT: bool = os.getenv("AGENT_LEVEL_REACT", "true").strip().lower() in ("1", "true", "yes", "on")
+AGENT_MAX_STEPS: int = int(os.getenv("AGENT_MAX_STEPS", "4"))
+AGENT_MAX_IDENTICAL_CALLS: int = int(os.getenv("AGENT_MAX_IDENTICAL_CALLS", "2"))
+AGENT_TIMEOUT_SECONDS: float = float(os.getenv("AGENT_TIMEOUT_SECONDS", "20.0"))
+AGENT_MODEL: str = os.getenv("AGENT_MODEL", "").strip()
+MAX_HANDOFFS_PER_RUN: int = int(os.getenv("MAX_HANDOFFS_PER_RUN", "2"))
+SPECIALIZED_AGENT_CACHE_TTL_SECONDS: float = float(os.getenv("SPECIALIZED_AGENT_CACHE_TTL_SECONDS", "30"))
 
 # LLM Retry Configuration
 LLM_MAX_RETRIES: int = int(os.getenv("LLM_MAX_RETRIES", "1"))

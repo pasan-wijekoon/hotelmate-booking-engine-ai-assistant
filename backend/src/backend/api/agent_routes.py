@@ -13,6 +13,7 @@ from backend.service.pms_hotel_service import fetch_logged_user_hotels
 from backend.service.agent_service import (
     get_specialized_agents_from_db,
 )
+from backend.coordinator.naming import is_reserved_agent_name, safe_agent_name
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +101,37 @@ def _get_collection():
     return db_manager.db["agents"]
 
 
+async def _reject_specialized_name_collision(
+    collection,
+    hotel_id: int,
+    name: str,
+    exclude_agent_id: str | None = None,
+) -> None:
+    if is_reserved_agent_name(name):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Agent name '{name}' collides with a reserved default agent name.",
+        )
+    cursor = collection.find({
+        "hotel_id": hotel_id,
+        "agent_type": "specialized",
+    })
+    try:
+        existing_agents = await cursor.to_list(length=100)
+    except (AttributeError, TypeError):
+        existing_agents = cursor
+    incoming_safe_name = safe_agent_name(name)
+    for existing in existing_agents or []:
+        existing_id = str(existing.get("_id", ""))
+        if exclude_agent_id is not None and existing_id == exclude_agent_id:
+            continue
+        if safe_agent_name(str(existing.get("name", ""))) == incoming_safe_name:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Agent name '{name}' conflicts with existing specialized agent '{existing.get('name', '')}'.",
+            )
+
+
 def _serialize_agent(doc: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": str(doc["_id"]) if "_id" in doc else None,
@@ -149,6 +181,13 @@ async def create_specialized_agent(
     if not any(hotel.get("hotelID") == payload.hotel_id for hotel in hotels):
         raise HTTPException(status_code=403, detail="You do not have access to this hotel.")
 
+    collection = _get_collection()
+    await _reject_specialized_name_collision(
+        collection,
+        payload.hotel_id,
+        payload.name,
+    )
+
     tools = []
     names: set[str] = set()
     for tool in payload.tools:
@@ -174,7 +213,6 @@ async def create_specialized_agent(
         "status": "draft",
         "tools": [tool.model_dump() for tool in tools],
     }
-    collection = _get_collection()
     # Store tool source before inserting the database record so filesystem errors
     # cannot leave behind a partially created agent.
     agent_id = __import__("uuid").uuid4().hex
@@ -182,6 +220,11 @@ async def create_specialized_agent(
     result = await collection.insert_one({**document, "tools": stored_tools})
     document["_id"] = result.inserted_id
     document["tools"] = stored_tools
+    try:
+        from backend.coordinator.coordinator_agent import _SPECIALIZED_CACHE
+        _SPECIALIZED_CACHE.clear()
+    except Exception:
+        pass
     return _serialize_agent(document)
 
 
@@ -203,6 +246,12 @@ async def update_specialized_agent(agent_id: str, payload: UpdateSpecializedAgen
         raise HTTPException(status_code=403, detail="You do not have access to this hotel.")
     if payload.status not in {"draft", "live", "off"}:
         raise HTTPException(status_code=422, detail="Invalid agent status.")
+    await _reject_specialized_name_collision(
+        collection,
+        hotel_id,
+        payload.name,
+        exclude_agent_id=agent_id,
+    )
     tools = _store_tools(agent_id, payload.tools, "specialized", payload.name,
                          existing_tools=doc.get("tools", []))
     for original, updated in zip(payload.tools, tools):
@@ -215,6 +264,11 @@ async def update_specialized_agent(agent_id: str, payload: UpdateSpecializedAgen
     if _agent_folder_name(doc.get("name", "")) != _agent_folder_name(payload.name) and tool_dir.exists():
         shutil.rmtree(tool_dir)
     await collection.update_one({"_id": oid}, {"$set": update})
+    try:
+        from backend.coordinator.coordinator_agent import _SPECIALIZED_CACHE
+        _SPECIALIZED_CACHE.clear()
+    except Exception:
+        pass
     return _serialize_agent({**doc, **update})
 
 
@@ -239,4 +293,9 @@ async def delete_specialized_agent(agent_id: str, authorization: str | None = He
     if tool_dir.exists():
         shutil.rmtree(tool_dir)
     await collection.delete_one({"_id": oid, "agent_type": "specialized"})
+    try:
+        from backend.coordinator.coordinator_agent import _SPECIALIZED_CACHE
+        _SPECIALIZED_CACHE.clear()
+    except Exception:
+        pass
 
