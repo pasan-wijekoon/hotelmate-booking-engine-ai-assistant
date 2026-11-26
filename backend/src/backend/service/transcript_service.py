@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 from typing import List, Optional
+from pathlib import Path
 from pydantic import BaseModel
 
 from backend.config import DATA_DIR, PUBLIC_SERVER_URL, HOTEL_NAME
@@ -17,6 +18,7 @@ class TranscriptCreateRequest(BaseModel):
     session_title: Optional[str] = "HotelMate Chat"
     hotel_name: Optional[str] = "HotelMate"
     transcript_text: Optional[str] = None
+    hotel_id: Optional[int] = None
 
 class TranscriptResponse(BaseModel):
     transcript_id: str
@@ -74,7 +76,8 @@ def save_chat_transcript(
     messages: List[MessageItem],
     session_title: Optional[str] = None,
     hotel_name: Optional[str] = None,
-    transcript_text: Optional[str] = None
+    transcript_text: Optional[str] = None,
+    hotel_id: Optional[int] = None
 ) -> TranscriptResponse:
     transcript_id = uuid.uuid4().hex
     created_at_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
@@ -84,7 +87,9 @@ def save_chat_transcript(
         txt_content = generate_plain_text(messages, title, hotel, created_at_str)
     else:
         txt_content = mask_sensitive_info(transcript_text)
-    txt_path = DATA_DIR / f"{transcript_id}.txt"
+    transcript_dir = DATA_DIR / str(hotel_id) if hotel_id is not None else DATA_DIR
+    transcript_dir.mkdir(parents=True, exist_ok=True)
+    txt_path = transcript_dir / f"{transcript_id}.txt"
     with open(txt_path, "w", encoding="utf-8") as f:
         f.write(txt_content)
 

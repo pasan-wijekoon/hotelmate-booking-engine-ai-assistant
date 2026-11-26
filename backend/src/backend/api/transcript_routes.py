@@ -47,7 +47,8 @@ async def send_chat_transcript_email(payload: TranscriptCreateRequest):
         messages=payload.messages,
         session_title=payload.session_title,
         hotel_name=payload.hotel_name,
-        transcript_text=payload.transcript_text
+        transcript_text=payload.transcript_text,
+        hotel_id=payload.hotel_id
     )
 
     # 2. Call PMS Email API with attachment link
@@ -94,7 +95,16 @@ async def get_transcript_view(
     If ?download=true, triggers file download prompt.
     Otherwise displays the plain text transcript directly in the browser with UTF-8 encoding.
     """
+    # Transcript IDs are UUID hex strings; search hotel directories for new
+    # files while retaining root-level lookup for previously saved transcripts.
+    if not transcript_id.isalnum() or len(transcript_id) != 32:
+        raise HTTPException(status_code=404, detail="Transcript not found or expired.")
     txt_path = DATA_DIR / f"{transcript_id}.txt"
+    if not txt_path.exists():
+        txt_path = next(
+            (candidate for candidate in DATA_DIR.glob(f"*/{transcript_id}.txt") if candidate.is_file()),
+            txt_path,
+        )
 
     if not txt_path.exists():
         raise HTTPException(status_code=404, detail="Transcript not found or expired.")
