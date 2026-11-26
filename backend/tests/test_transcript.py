@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 from backend.main import app
 from backend.config import HOTEL_NAME
+from backend.config import DATA_DIR
 from backend.service.transcript_service import (
     MessageItem,
     mask_sensitive_info,
@@ -56,6 +57,19 @@ def test_saved_transcript_structure():
     export_resp = client.post("/api/chat/export-transcript", json=payload)
     assert export_resp.status_code == 404
 
+def test_hotel_transcript_is_saved_and_served_from_hotel_folder():
+    hotel_id = 78231
+    saved = save_chat_transcript(
+        messages=[MessageItem(role="user", text="Hotel scoped transcript")],
+        hotel_name="Sunset Resort",
+        hotel_id=hotel_id,
+    )
+
+    assert (DATA_DIR / str(hotel_id) / f"{saved.transcript_id}.txt").exists()
+    response = client.get(f"/api/transcript/{saved.transcript_id}")
+    assert response.status_code == 200
+    assert "Hotel scoped transcript" in response.text
+
 def test_email_transcript_endpoint():
     # Use a Luhn-valid Visa test card: 4532015112830366
     transcript_text = (
@@ -80,6 +94,7 @@ def test_email_transcript_endpoint():
         ],
         "session_title": "Late Checkout Inquiry",
         "hotel_name": "Sunset Resort",
+        "hotel_id": 78232,
         "transcript_text": transcript_text
     }
     response = client.post("/api/chat/email-transcript", json=payload)
@@ -96,3 +111,4 @@ def test_email_transcript_endpoint():
     assert "CVV: ***" in saved.text
     assert "[2024-11-10 15:40:00] Guest:" in saved.text
     assert "Sunset Resort - Chat Transcript" in saved.text
+    assert (DATA_DIR / "78232" / f"{data['transcript_id']}.txt").exists()
