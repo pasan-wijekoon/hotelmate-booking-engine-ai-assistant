@@ -151,10 +151,11 @@ async def test_load_specialized_agents_into_catalog(tmp_path: Path):
     ctx = SessionContext(hotel_id=101, session_id="test-session", db=mock_db)
 
     with patch("backend.coordinator.catalog.load_approved_tools", lambda doc: load_approved_tools(doc, root=tmp_path, runtime=runtime)):
-        specialized_agents = await load_specialized_agents(ctx)
+        load_result = await load_specialized_agents(ctx)
 
-    assert len(specialized_agents) == 1
-    spec_agent = specialized_agents[0]
+        assert load_result.ok is True
+        assert len(load_result.agents) == 1
+        spec_agent = load_result.agents[0]
     assert spec_agent.name == "resort_fee_agent"
     assert len(spec_agent.tools) == 1
     assert spec_agent.tools[0].name == "calc_resort_fee"

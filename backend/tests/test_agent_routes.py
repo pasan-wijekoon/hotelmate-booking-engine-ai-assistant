@@ -127,4 +127,62 @@ def test_update_specialized_agent_reuses_existing_tool_location(monkeypatch, tmp
     collection.update_one.assert_awaited_once()
 
 
+def test_create_specialized_agent_rejects_reserved_name(monkeypatch):
+    collection = MagicMock()
+    monkeypatch.setattr(agent_routes.db_manager, "db", {"agents": collection})
+    monkeypatch.setattr(
+        agent_routes,
+        "fetch_logged_user_hotels",
+        AsyncMock(return_value=[{"hotelID": 42, "hotelName": "Test Hotel"}]),
+    )
+
+    response = client.post(
+        "/api/control-panel/agents/specialized",
+        headers={"Authorization": "Bearer mock-token-123"},
+        json={
+            "hotel_id": 42,
+            "name": "booking",
+            "description": "Reserved default name.",
+            "instructions": "Do not replace the booking agent.",
+            "tools": [],
+        },
+    )
+
+    assert response.status_code == 409
+    assert "reserved default agent" in response.json()["detail"]
+
+
+def test_create_specialized_agent_rejects_existing_normalized_name(monkeypatch):
+    collection = MagicMock()
+    cursor = MagicMock()
+    cursor.to_list = AsyncMock(return_value=[{
+        "_id": "existing",
+        "hotel_id": 42,
+        "agent_type": "specialized",
+        "name": "Spa-booking",
+    }])
+    collection.find.return_value = cursor
+    monkeypatch.setattr(agent_routes.db_manager, "db", {"agents": collection})
+    monkeypatch.setattr(
+        agent_routes,
+        "fetch_logged_user_hotels",
+        AsyncMock(return_value=[{"hotelID": 42, "hotelName": "Test Hotel"}]),
+    )
+
+    response = client.post(
+        "/api/control-panel/agents/specialized",
+        headers={"Authorization": "Bearer mock-token-123"},
+        json={
+            "hotel_id": 42,
+            "name": "spa-booking",
+            "description": "Duplicate normalized name.",
+            "instructions": "Book spa services.",
+            "tools": [],
+        },
+    )
+
+    assert response.status_code == 409
+    assert "conflicts with existing specialized agent" in response.json()["detail"]
+
+
 
