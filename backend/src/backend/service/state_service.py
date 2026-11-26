@@ -3,35 +3,59 @@ State management service with optimistic locking and governance ownership checks
 """
 
 from datetime import datetime, timezone
+import logging
 from typing import Any, Mapping
 
+from pymongo.errors import DuplicateKeyError
+
 from backend.db.database import db_manager
-from backend.models.agent_state import AgentState, SharedState, BookingFlow
+from backend.models.agent_state import AgentState, SharedState, BookingFlow, BookingFlowStep
+
+logger = logging.getLogger(__name__)
 
 # Ownership table for state fields (Rule 23 in architecture plan)
 FIELD_OWNERS: dict[str, set[str]] = {
     # Coordinator owns language and meta
     "language": {"coordinator", "system"},
     # Availability check agent owns stay dates and party size, room selection
-    "check_in": {"availability_check", "coordinator", "system"},
-    "check_out": {"availability_check", "coordinator", "system"},
-    "adults": {"availability_check", "coordinator", "system"},
-    "children": {"availability_check", "coordinator", "system"},
-    "room_type_id": {"availability_check", "coordinator", "system"},
-    "room_type": {"availability_check", "coordinator", "system"},
+    "check_in": {"availability_check", "booking", "system"},
+    "check_out": {"availability_check", "booking", "system"},
+    "adults": {"availability_check", "booking", "system"},
+    "children": {"availability_check", "booking", "system"},
+    "room_type_id": {"availability_check", "booking", "system"},
+    "room_type": {"availability_check", "booking", "system"},
     # Rate plan selection agent owns rate plan and residency
-    "rate_plan_id": {"rate_plan_selection", "coordinator", "system"},
-    "residency": {"rate_plan_selection", "booking", "coordinator", "system"},
-    "country": {"rate_plan_selection", "booking", "coordinator", "system"},
+    "rate_plan_id": {"rate_plan_selection", "booking", "system"},
+    "residency": {"rate_plan_selection", "booking", "system"},
+    "country": {"rate_plan_selection", "booking", "system"},
     # Meal plan selection agent owns meal plan choice
-    "meal_plan_id": {"meal_plan_selection", "coordinator", "system"},
-    "meal_plan": {"meal_plan_selection", "coordinator", "system"},
+    "meal_plan_id": {"meal_plan_selection", "booking", "system"},
+    "meal_plan": {"meal_plan_selection", "booking", "system"},
     # Upselling agent owns package selections
     "selected_package_ids": {"upselling", "coordinator", "system"},
     # Personal details come through secure form / system intake
     "guest_name": {"booking", "system"},
     "guest_email": {"booking", "system"},
     "guest_phone": {"booking", "system"},
+}
+
+BOOKING_FLOW_STEPS = (
+    "summary_shown",
+    "confirmed",
+    "rechecked",
+    "tentative_booked",
+    "paid",
+    "booked",
+)
+
+_BOOKING_FLOW_NEXT = {
+    None: {"summary_shown"},
+    "summary_shown": {"confirmed"},
+    "confirmed": {"rechecked"},
+    "rechecked": {"tentative_booked"},
+    "tentative_booked": {"paid"},
+    "paid": {"booked"},
+    "booked": set(),
 }
 
 
@@ -42,6 +66,11 @@ class StateConflictError(RuntimeError):
 
 class FieldOwnershipError(PermissionError):
     """Raised when an agent tries to modify a field it does not own."""
+    pass
+
+
+class StateMachineError(RuntimeError):
+    """Raised when a booking/payment state transition is illegal."""
     pass
 
 
@@ -56,25 +85,50 @@ class StateService:
             raise RuntimeError("Database connection not initialized.")
         return db["agent_states"]
 
+    async def get_state(
+        self,
+        session_id: str,
+        hotel_id: int | None = None,
+    ) -> AgentState | None:
+        """Return the parsed state for a session, if one exists."""
+        query: dict[str, Any] = {"session_id": session_id}
+        if hotel_id is not None:
+            query["hotel_id"] = hotel_id
+        doc = await self.collection.find_one(query)
+        return AgentState.model_validate(doc) if doc is not None else None
+
     async def get_or_create(self, hotel_id: int, session_id: str) -> dict[str, Any]:
-        """Fetch current agent state doc or create default if not found."""
-        doc = await self.collection.find_one({"hotel_id": hotel_id, "session_id": session_id})
-        if doc is None:
-            new_state = AgentState(
-                hotel_id=hotel_id,
-                session_id=session_id,
-                shared=SharedState(),
-                booking_flow=BookingFlow(),
-                version=1,
-            )
-            doc_data = new_state.model_dump(by_alias=True)
-            try:
-                await self.collection.insert_one(doc_data)
-                return doc_data
-            except Exception:
-                # In case of concurrent insert, re-query
-                doc = await self.collection.find_one({"hotel_id": hotel_id, "session_id": session_id})
-        return doc
+        """Fetch the session's state document, creating a default one if it does not exist.
+
+        Never returns None: it either returns a document or raises.
+        """
+        query = {"hotel_id": hotel_id, "session_id": session_id}
+        doc = await self.collection.find_one(query)
+        if doc is not None:
+            return doc
+
+        new_state = AgentState(
+            hotel_id=hotel_id,
+            session_id=session_id,
+            shared=SharedState(),
+            booking_flow=BookingFlow(),
+            version=1,
+        )
+        # Never send "_id": null. MongoDB allows only one document with a null _id,
+        # so every session after the first would fail with a duplicate-key error.
+        doc_data = new_state.model_dump(by_alias=True, exclude={"id"})
+        doc_data.pop("_id", None)
+
+        try:
+            await self.collection.insert_one(doc_data)
+            return doc_data
+        except DuplicateKeyError:
+            # Concurrent insert for the same session: the document exists now.
+            doc = await self.collection.find_one(query)
+            if doc is None:
+                logger.error("Could not create agent state for session %s.", session_id)
+                raise
+            return doc
 
     async def update_shared_state(
         self,
@@ -130,6 +184,92 @@ class StateService:
             )
         return result
 
+    async def apply_shared_updates(
+        self,
+        hotel_id: int,
+        session_id: str,
+        updates: Mapping[str, Any],
+        writer_name: str,
+        max_retries: int = 3,
+    ) -> dict[str, Any]:
+        """Apply an owner-checked shared-state update, retrying version conflicts."""
+        if max_retries < 1:
+            raise ValueError("max_retries must be at least 1.")
+
+        for attempt in range(max_retries):
+            doc = await self.get_or_create(hotel_id, session_id)
+            try:
+                return await self.update_shared_state(
+                    hotel_id=hotel_id,
+                    session_id=session_id,
+                    expected_version=doc["version"],
+                    updates=updates,
+                    writer_name=writer_name,
+                )
+            except FieldOwnershipError:
+                logger.exception(
+                    "Shared state ownership violation for session %s by %s",
+                    session_id,
+                    writer_name,
+                )
+                raise
+            except StateConflictError:
+                if attempt + 1 == max_retries:
+                    raise
+                logger.info(
+                    "Retrying shared state update for session %s after version conflict (%s/%s)",
+                    session_id,
+                    attempt + 1,
+                    max_retries,
+                )
+
+        raise RuntimeError("Shared state update retry loop exited unexpectedly.")
+
+    async def append_trace_entries(
+        self,
+        hotel_id: int,
+        session_id: str,
+        entries: list[Mapping[str, Any]],
+        max_entries: int = 20,
+        max_retries: int = 3,
+    ) -> None:
+        """Append compact run observations while retaining only the newest entries."""
+        if not entries:
+            return
+        if max_entries < 1 or max_retries < 1:
+            raise ValueError("max_entries and max_retries must be at least 1.")
+
+        for attempt in range(max_retries):
+            doc = await self.get_or_create(hotel_id, session_id)
+            result = await self.collection.find_one_and_update(
+                {
+                    "hotel_id": hotel_id,
+                    "session_id": session_id,
+                    "version": doc["version"],
+                },
+                {
+                    "$push": {"trace": {"$each": list(entries), "$slice": -max_entries}},
+                    "$set": {
+                        "updated_by": "coordinator",
+                        "updated_at": datetime.now(timezone.utc),
+                    },
+                    "$inc": {"version": 1},
+                },
+                return_document=True,
+            )
+            if result is not None:
+                return
+            if attempt + 1 == max_retries:
+                raise StateConflictError(
+                    f"Trace update conflict for session {session_id}."
+                )
+            logger.info(
+                "Retrying trace update for session %s after version conflict (%s/%s)",
+                session_id,
+                attempt + 1,
+                max_retries,
+            )
+
 
     async def update_booking_flow(
         self,
@@ -148,6 +288,25 @@ class StateService:
             raise FieldOwnershipError(
                 f"Agent '{writer_name}' is not authorized to write to booking_flow."
             )
+
+        current = await self.collection.find_one(
+            {"hotel_id": hotel_id, "session_id": session_id, "version": expected_version}
+        )
+        if current is None:
+            raise StateConflictError(
+                f"Booking flow update conflict for session {session_id} (version {expected_version} mismatch)."
+            )
+        next_step = updates.get("step")
+        if next_step is not None:
+            if isinstance(next_step, BookingFlowStep):
+                next_step = next_step.value
+            current_step = (current.get("booking_flow") or {}).get("step")
+            if isinstance(current_step, BookingFlowStep):
+                current_step = current_step.value
+            if next_step != current_step and next_step not in _BOOKING_FLOW_NEXT.get(current_step, set()):
+                raise StateMachineError(
+                    f"Illegal booking flow transition '{current_step or 'none'}' -> '{next_step}'."
+                )
 
         set_fields: dict[str, Any] = {
             f"booking_flow.{k}": v for k, v in updates.items()
@@ -173,6 +332,38 @@ class StateService:
                 f"Booking flow update conflict for session {session_id} (version {expected_version} mismatch)."
             )
         return result
+
+    async def apply_booking_updates(
+        self,
+        hotel_id: int,
+        session_id: str,
+        updates: Mapping[str, Any],
+        writer_name: str,
+        max_retries: int = 3,
+    ) -> dict[str, Any]:
+        """Apply a booking-flow update with optimistic-lock conflict retries."""
+        if max_retries < 1:
+            raise ValueError("max_retries must be at least 1.")
+        for attempt in range(max_retries):
+            doc = await self.get_or_create(hotel_id, session_id)
+            try:
+                return await self.update_booking_flow(
+                    hotel_id=hotel_id,
+                    session_id=session_id,
+                    expected_version=doc["version"],
+                    updates=updates,
+                    writer_name=writer_name,
+                )
+            except StateConflictError:
+                if attempt + 1 == max_retries:
+                    raise
+                logger.info(
+                    "Retrying booking state update for session %s after conflict (%s/%s)",
+                    session_id,
+                    attempt + 1,
+                    max_retries,
+                )
+        raise RuntimeError("Booking state update retry loop exited unexpectedly.")
 
     @staticmethod
     def calculate_idempotency_key(hotel_id: int, session_id: str, summary_hash: str) -> str:

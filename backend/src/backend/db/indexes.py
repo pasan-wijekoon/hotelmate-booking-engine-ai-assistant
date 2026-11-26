@@ -5,6 +5,19 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 
 logger = logging.getLogger(__name__)
 
+
+def _normalize_index_keys(raw_keys: object) -> list[tuple[str, int]]:
+    """Normalize Motor and IndexModel key representations for comparison."""
+    if isinstance(raw_keys, dict):
+        return [(str(field), int(direction)) for field, direction in raw_keys.items()]
+    if isinstance(raw_keys, (list, tuple)):
+        normalized = []
+        for item in raw_keys:
+            if isinstance(item, (list, tuple)) and len(item) == 2:
+                normalized.append((str(item[0]), int(item[1])))
+        return normalized
+    return []
+
 # ---------------------------------------------------------------------------
 # Index definitions — aligned with Hotelmate_Database_Design.md
 #
@@ -136,6 +149,51 @@ async def create_indexes(db: AsyncIOMotorDatabase) -> None:
     for collection_name, indexes in INDEX_DEFINITIONS.items():
         try:
             collection = db[collection_name]
+            existing_indexes = await collection.index_information()
+
+            for index in indexes:
+                index_document = index.document
+                index_name = index_document["name"]
+                expected_keys = _normalize_index_keys(index_document["key"])
+
+                existing = existing_indexes.get(index_name)
+                if existing is not None:
+                    existing_keys = _normalize_index_keys(existing.get("key", []))
+                    existing_options = {
+                        "unique": existing.get("unique", False),
+                        "partialFilterExpression": existing.get("partialFilterExpression"),
+                    }
+                    desired_options = {
+                        "unique": index_document.get("unique", False),
+                        "partialFilterExpression": index_document.get("partialFilterExpression"),
+                    }
+                    if existing_keys != expected_keys or existing_options != desired_options:
+                        logger.warning(
+                            "Dropping stale index '%s' on '%s' with keys %s/options %s; "
+                            "expected keys %s/options %s.",
+                            index_name,
+                            collection_name,
+                            existing_keys,
+                            existing_options,
+                            expected_keys,
+                            desired_options,
+                        )
+                        await collection.drop_index(index_name)
+
+                for existing_name, existing_info in existing_indexes.items():
+                    if existing_name == index_name or existing_name == "_id_":
+                        continue
+                    if _normalize_index_keys(existing_info.get("key", [])) == expected_keys:
+                        logger.warning(
+                            "Dropping legacy index '%s' on '%s' because keys %s conflict "
+                            "with desired index '%s'.",
+                            existing_name,
+                            collection_name,
+                            expected_keys,
+                            index_name,
+                        )
+                        await collection.drop_index(existing_name)
+
             result = await collection.create_indexes(indexes)
             logger.info(f"Created indexes for '{collection_name}': {result}")
         except Exception as e:
