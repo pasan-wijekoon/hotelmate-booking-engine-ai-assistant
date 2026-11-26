@@ -17,6 +17,7 @@ class GuardrailAction(str, Enum):
 
 class GuardrailType(str, Enum):
     INPUT_INJECTION = "input_injection"
+    TOOL_INJECTION = "tool_injection"
     CARD_REJECTION = "card_rejection"
     FACT_CHECK = "fact_check"
     PII_MASKING = "pii_masking"

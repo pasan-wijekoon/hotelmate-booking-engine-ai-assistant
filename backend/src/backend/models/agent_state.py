@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from decimal import Decimal
 from enum import Enum
-from typing import Optional
+from typing import Any, Optional
 
 from pydantic import Field
 
@@ -91,6 +91,7 @@ class AgentState(MongoBaseModel):
     hotel_id: int = Field(..., description="Reference to chat_sessions.hotel_id")
     shared: SharedState = Field(default_factory=SharedState)
     booking_flow: BookingFlow = Field(default_factory=BookingFlow)
+    trace: list[dict[str, Any]] = Field(default_factory=list)
     version: int = Field(
         default=1,
         ge=1,
