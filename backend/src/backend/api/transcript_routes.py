@@ -1,8 +1,6 @@
-from pathlib import Path
 from fastapi import APIRouter, HTTPException, Query, Response
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
-from typing import List, Optional
 
 from backend.config import DATA_DIR, HOTEL_NAME
 from backend.service.transcript_service import (
@@ -11,13 +9,7 @@ from backend.service.transcript_service import (
 )
 from backend.service.pms_email_service import send_pms_email
 
-router = APIRouter(prefix="/transcript", tags=["Chat Transcript"])
-
-class EmailTranscriptRequest(BaseModel):
-    email: str
-    messages: List[dict]
-    session_title: Optional[str] = "HotelMate Chat"
-    hotel_name: Optional[str] = "HotelMate"
+router = APIRouter(tags=["Chat Transcript"])
 
 class EmailTranscriptResponse(BaseModel):
     success: bool = True
@@ -26,7 +18,7 @@ class EmailTranscriptResponse(BaseModel):
     download_url: str
     email_result: dict
 
-@router.post("/chat/email-transcript", response_model=EmailTranscriptResponse)
+@router.post("/api/chat/email-transcript", response_model=EmailTranscriptResponse)
 async def send_chat_transcript_email(payload: TranscriptCreateRequest):
     """
     Main orchestration endpoint:
@@ -85,7 +77,7 @@ async def send_chat_transcript_email(payload: TranscriptCreateRequest):
         email_result=email_res
     )
 
-@router.get("/{transcript_id}")
+@router.get("/transcripts/{transcript_id}")
 async def get_transcript_view(
     transcript_id: str,
     download: bool = Query(False, description="Whether to trigger download attachment of .txt file")
