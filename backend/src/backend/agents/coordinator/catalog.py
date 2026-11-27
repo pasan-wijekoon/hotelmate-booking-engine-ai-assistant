@@ -20,6 +20,10 @@ from typing import Any
 from backend.agents.default.Availability_Check_agent import (
     AVAILABILITY_CHECK_AGENT_INSTRUCTIONS,
 )
+from backend.agents.default.Hotel_information_agent import (
+    HOTEL_INFORMATION_AGENT_DESCRIPTION,
+    HOTEL_INFORMATION_AGENT_INSTRUCTIONS,
+)
 from backend.agents.default.MealPlan_agent import (
     MEAL_PLAN_SELECTION_AGENT_INSTRUCTIONS,
 )
@@ -29,10 +33,10 @@ from backend.agents.default.RatePlan_agent import (
 from backend.agents.default.Upselling_agent import (
     UPSELLING_AGENT_INSTRUCTIONS,
 )
-from backend.agents.default.booking_agent import (
+from backend.agents.default.Booking_agent import (
     BOOKING_AGENT_INSTRUCTIONS,
 )
-from backend.agents.default.payment_agent import (
+from backend.agents.default.Payment_agent import (
     PAYMENT_AGENT_INSTRUCTIONS,
 )
 from backend.database.database import db_manager
@@ -156,12 +160,8 @@ def get_default_agent_catalog(ctx: SessionContext) -> dict[str, AgentDescriptor]
         ),
         "hotel_information": AgentDescriptor(
             name="hotel_information",
-            description=(
-                "Answers questions regarding hotel amenities, check-in policies, location, and facilities. "
-                "Inputs: question (str), language (optional str). "
-                "Output: answers grounded in verified hotel documentation."
-            ),
-            instructions="Answer hotel knowledge questions using indexed documentation.",
+            description=HOTEL_INFORMATION_AGENT_DESCRIPTION,
+            instructions=HOTEL_INFORMATION_AGENT_INSTRUCTIONS,
             tools=hotel_info_tools,
         ),
     }

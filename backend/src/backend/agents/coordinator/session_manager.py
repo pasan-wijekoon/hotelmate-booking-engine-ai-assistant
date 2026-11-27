@@ -153,7 +153,7 @@ class SessionManager:
         args = [
             sys.executable,
             "-m",
-            "backend.coordinator.worker",
+            "backend.agents.coordinator.worker",
             "--hotel-id",
             str(hotel_id),
             "--session-id",

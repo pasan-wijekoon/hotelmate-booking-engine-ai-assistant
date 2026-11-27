@@ -139,7 +139,7 @@ async def test_session_manager_process_spawning_and_isolation(monkeypatch):
 @pytest.mark.asyncio
 async def test_session_capacity_limit(monkeypatch):
     sm = SessionManager()
-    monkeypatch.setattr("backend.coordinator.session_manager.MAX_CHAT_PROCESSES", 1)
+    monkeypatch.setattr("backend.agents.default.coordinator.session_manager.MAX_CHAT_PROCESSES", 1)
 
     mock_proc = MagicMock()
     mock_proc.returncode = None

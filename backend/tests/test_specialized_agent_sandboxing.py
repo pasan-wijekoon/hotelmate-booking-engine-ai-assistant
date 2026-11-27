@@ -150,7 +150,7 @@ async def test_load_specialized_agents_into_catalog(tmp_path: Path):
     runtime = SpecializedToolRuntime(root=tmp_path)
     ctx = SessionContext(hotel_id=101, session_id="test-session", db=mock_db)
 
-    with patch("backend.coordinator.catalog.load_approved_tools", lambda doc: load_approved_tools(doc, root=tmp_path, runtime=runtime)):
+    with patch("backend.agents.default.coordinator.catalog.load_approved_tools", lambda doc: load_approved_tools(doc, root=tmp_path, runtime=runtime)):
         load_result = await load_specialized_agents(ctx)
 
         assert load_result.ok is True
