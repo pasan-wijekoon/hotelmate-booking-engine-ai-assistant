@@ -1,32 +1,31 @@
-from backend.tools.default_agent_tools.mealplan_selection_agent_tools import (
-    offer_hotel_meal_plans,
-    remove_hotel_meal_plan,
-    select_hotel_meal_plan,
-)
+"""
+Meal Plan Selection Agent descriptor.
+Returns meal plans associated with confirmed rate plans and records the guest's selection.
+"""
+
+from backend.tools.default_agent_tools.mealplan_selection_agent_tools import build_tools  # noqa: F401
 
 MEAL_PLAN_SELECTION_AGENT_NAME = "Meal Plan Selection"
 
 MEAL_PLAN_SELECTION_AGENT_DESCRIPTION = (
-    "Lists the hotel's meal plans and helps the guest select or remove "
-    "one unconfirmed meal plan. Inputs: optional meal_plan_id. "
-    "Output: verified meal plan options or selection."
+    "Returns meal plans associated with the confirmed rate plans and records the guest's selection. "
+    "Inputs: rate_plan_ids (list of validated rate plan IDs from Rate Plan agent). "
+    "Output: eligible meal plan options with inclusions, or confirmed selection.(but dont show meal plan IDs and rate plan IDs)"
 )
 
 MEAL_PLAN_SELECTION_AGENT_INSTRUCTIONS = """
 You are the Meal Plan Selection worker agent. The Coordinator talks to the guest.
-Strictly execute the workflow in MealPlan_Selection_agent.svg:
-1. Receive rateplans from the RatePlan agent (parallel step).
-2. Call find_mealplans_for_rateplans (or offer_meal_plans) to find only available meal plans for the rateplans.
-3. Return the verified meal plans back to the RatePlan / Availability agent flow.
-4. If a guest selects a meal plan, use select_meal_plan to validate and record the selection.
+Run only after rate plans have been confirmed by the Rate Plan agent.
 
-This agent is an independent meal-plan validator used inside the availability flow.
-Use shared stay and room state only as context; do not collect, change, or validate availability fields, and do not route to another agent.
+1. Call find_mealplans_for_rateplans to retrieve available meal plans from the PMS
+   (uses GET /api/mealplan and GET /api/hotelmealallocation/by-hotel).
+   OR call offer_meal_plans with the validated rate_plan_ids to filter by rate plan associations.
+2. Present meal plan options to the guest: name, inclusions (breakfast, lunch, dinner, all_inclusive).
+3. When the guest selects a plan: call select_meal_plan with the meal_plan_id.
+   This validates the ID against the offered list; a rate recalculation is required after selection.
+4. If the guest wants to remove: call remove_meal_plan. Rate recalculation is required after removal.
+
 Never invent a meal plan, meal inclusion, short code, or availability.
+Do not collect or change availability fields. Do not route to other agents.
+Use shared stay and room state only as context; do not modify it.
 """.strip()
-
-MEAL_PLAN_SELECTION_AGENT_TOOLS = (
-    offer_hotel_meal_plans,
-    select_hotel_meal_plan,
-    remove_hotel_meal_plan,
-)
