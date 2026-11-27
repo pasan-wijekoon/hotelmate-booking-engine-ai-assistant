@@ -3,10 +3,28 @@ Centralized PMS HTTP client for HotelMate PMS API.
 Consumes endpoints documented in swagger.json with typed error handling and consistent headers.
 """
 
+import logging
 from typing import Any, Mapping
+
 import httpx
 
 from backend.config import PMS_ACCESS_TOKEN, PMS_API_BASE_URL
+
+logger = logging.getLogger(__name__)
+
+_LIST_WRAPPER_KEYS = ("items", "data", "result", "results", "value", "$values")
+
+
+def _as_list(payload: Any) -> list[dict[str, Any]]:
+    """Return a list payload, unwrapping common {"items": [...]}-style envelopes."""
+    if isinstance(payload, list):
+        return payload
+    if isinstance(payload, dict):
+        for key in _LIST_WRAPPER_KEYS:
+            if isinstance(payload.get(key), list):
+                return payload[key]
+        logger.warning("PMS returned an object instead of a list (keys=%s).", sorted(payload)[:10])
+    return []
 
 
 class PmsError(RuntimeError):
@@ -171,20 +189,32 @@ class PmsClient:
             raise PmsBadPayload("HotelMate PMS response was not valid JSON.") from exc
 
     # Typed helpers mapped to Swagger endpoints
-    async def get_ibe_policies(self, hotel_id: int) -> dict[str, Any]:
-        """GET /api/ibe/hotels/{hotelId}/ibe-policies"""
-        res = await self.get_json(f"/api/ibe/hotels/{hotel_id}/ibe-policies")
-        return res if isinstance(res, dict) else {}
-
     async def get_room_type_availability(self, hotel_id: int) -> list[dict[str, Any]]:
         """GET /api/ibe/room-type-availability"""
         res = await self.get_json("/api/ibe/room-type-availability", params={"hotelId": hotel_id})
-        return res if isinstance(res, list) else []
+        return _as_list(res)
 
-    async def get_hotel_room_types(self, hotel_id: int) -> list[dict[str, Any]]:
-        """GET /api/hotelroomtype/hotel/{hotelId}"""
-        res = await self.get_json(f"/api/hotelroomtype/hotel/{hotel_id}")
-        return res if isinstance(res, list) else []
+    async def get_hotel_room_types(
+        self, hotel_id: int, is_cm_active: bool | None = None
+    ) -> list[dict[str, Any]]:
+        """GET /api/hotelroomtype/hotel/{hotelId}?isCmActive=
+
+        When the unfiltered call returns nothing, retry with the documented isCmActive
+        query flag (true, then false) in case the PMS applies a default filter.
+        """
+        path = f"/api/hotelroomtype/hotel/{hotel_id}"
+        if is_cm_active is not None:
+            return _as_list(await self.get_json(path, params={"isCmActive": str(is_cm_active).lower()}))
+        rooms = _as_list(await self.get_json(path))
+        if rooms:
+            return rooms
+        for flag in (True, False):
+            rooms = _as_list(await self.get_json(path, params={"isCmActive": str(flag).lower()}))
+            if rooms:
+                logger.info("Hotel %s room types only returned with isCmActive=%s.", hotel_id, flag)
+                return rooms
+        logger.warning("PMS returned no room types for hotel %s (also tried isCmActive=true/false).", hotel_id)
+        return []
 
     async def get_hotel_rateplans_availability(
         self,
@@ -201,7 +231,7 @@ class PmsClient:
         if currency_code:
             params["currencyCode"] = currency_code
         res = await self.get_json(f"/api/hotelrateplans/availability/{hotel_id}", params=params)
-        return res if isinstance(res, list) else []
+        return _as_list(res)
 
     async def get_available_rooms(
         self,
