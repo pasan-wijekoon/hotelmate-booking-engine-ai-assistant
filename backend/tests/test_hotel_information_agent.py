@@ -20,7 +20,7 @@ def test_bm25_ranking():
 
 @pytest.mark.asyncio
 async def test_hotel_information_tools_integration(monkeypatch):
-    ctx = SessionContext(hotel_id=42, session_id="test-session")
+    ctx = SessionContext(hotel_id=42, session_id="test-session", language="en")
     tools = build_tools(ctx)
     assert len(tools) == 1
     assert tools[0].name == "search_hotel_information"
@@ -32,6 +32,7 @@ async def test_hotel_information_tools_integration(monkeypatch):
             "source_id": "src_1",
             "language": "en",
             "score": 0.032,
+            "title": "Hotel Check-in Policy",
         }
     ])
     monkeypatch.setattr(
@@ -44,3 +45,49 @@ async def test_hotel_information_tools_integration(monkeypatch):
     assert res["data"]["found"] is True
     assert len(res["data"]["snippets"]) == 1
     assert "2:00 PM" in res["data"]["snippets"][0]["text"]
+    assert res["data"]["snippets"][0]["source_id"] == "src_1"
+    assert res["data"]["snippets"][0]["title"] == "Hotel Check-in Policy"
+
+
+@pytest.mark.asyncio
+async def test_hotel_information_tools_empty_query():
+    ctx = SessionContext(hotel_id=42, session_id="test-session")
+    tools = build_tools(ctx)
+    res = await tools[0].fn(query="   ")
+    assert res["success"] is False
+    assert res["error"]["code"] == "invalid_query"
+
+
+@pytest.mark.asyncio
+async def test_hotel_information_tools_not_found(monkeypatch):
+    ctx = SessionContext(hotel_id=42, session_id="test-session")
+    tools = build_tools(ctx)
+
+    mock_search = AsyncMock(return_value=[])
+    monkeypatch.setattr(
+        "backend.tools.default_agent_tools.hotel_information_tools.search_hotel_information",
+        mock_search,
+    )
+
+    res = await tools[0].fn(query="Is there helicopter parking?")
+    assert res["success"] is True
+    assert res["data"]["found"] is False
+    assert "contact the front desk" in res["data"]["message"].lower()
+    assert res["data"]["snippets"] == []
+
+
+@pytest.mark.asyncio
+async def test_hotel_information_tools_error_handling(monkeypatch):
+    ctx = SessionContext(hotel_id=42, session_id="test-session")
+    tools = build_tools(ctx)
+
+    mock_search = AsyncMock(side_effect=RuntimeError("Index offline"))
+    monkeypatch.setattr(
+        "backend.tools.default_agent_tools.hotel_information_tools.search_hotel_information",
+        mock_search,
+    )
+
+    res = await tools[0].fn(query="Do you allow pets?")
+    assert res["success"] is False
+    assert res["error"]["code"] == "retrieval_failed"
+    assert res["error"]["retryable"] is True
