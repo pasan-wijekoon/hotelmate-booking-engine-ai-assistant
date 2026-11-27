@@ -1,626 +1,206 @@
+"""Booking agent tools module for the HotelMate Booking Engine.
+
+Provides tools for booking handoff validation, guest contact capture, selection recording,
+pre-booking rechecks, hash-locked summary generation, and tentative reservation creation.
+All tool implementations are exposed through build_tools(ctx) and operate via ctx.pms and default_state_service.
+"""
+
 from __future__ import annotations
 
 import hashlib
+import json
 import re
-from datetime import date, datetime, timezone
-from decimal import Decimal, InvalidOperation
-from typing import Any
+from datetime import date, datetime
+from typing import Any, Mapping
 
-from backend.tools.default_agent_tools.availability_check_agent_tools import (
-    check_room_availability,
-)
-from backend.tools.default_agent_tools.ratePlan_Selection_agent_tools import (
-    calculate_hotel_rate,
-)
-
-
-_CARD_DATA_PATTERN = re.compile(
-    r"(?i)(?:\b(?:card|cc|credit\s+card|cvc|cvv|security\s+code)\b"
-    r".{0,30}\b\d[\d\s-]{3,}\b|\b\d{12,19}\b)"
-)
-_EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-_PHONE_PATTERN = re.compile(r"^\+?[0-9][0-9\s().-]{6,24}$")
-
-
-class PMSBookingError(RuntimeError):
-    """Raised when the PMS booking contract cannot safely be used."""
-
-
-def _positive_int(value: Any, field_name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        raise ValueError(f"{field_name} must be a positive integer.")
-    return value
-
-
-def _non_negative_int(value: Any, field_name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        raise ValueError(f"{field_name} must be a non-negative integer.")
-    return value
-
-
-def _stay_date(value: Any, field_name: str) -> date:
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"{field_name} is required.")
-    raw = value.strip().replace("Z", "+00:00")
-    try:
-        parsed = datetime.fromisoformat(raw)
-        return parsed.date()
-    except ValueError:
-        try:
-            return date.fromisoformat(raw)
-        except ValueError as exc:
-            raise ValueError(f"{field_name} must be an ISO date (YYYY-MM-DD).") from exc
-
-
-def _money(value: Any, field_name: str) -> Decimal:
-    try:
-        amount = Decimal(str(value))
-    except (InvalidOperation, ValueError, TypeError) as exc:
-        raise ValueError(f"{field_name} must be a valid amount.") from exc
-    if not amount.is_finite() or amount < 0:
-        raise ValueError(f"{field_name} must be a non-negative amount.")
-    return amount.quantize(Decimal("0.01"))
-
-
-def _mask(value: str, visible: int = 2) -> str:
-    if not value:
-        return ""
-    return value[:visible] + ("*" * max(0, len(value) - visible))
-
-
-def _validate_contact(guest_name: Any, guest_email: Any, guest_phone: Any) -> dict[str, str]:
-    if not isinstance(guest_name, str) or not guest_name.strip():
-        raise ValueError("guest_name is required.")
-    if not isinstance(guest_email, str) or not _EMAIL_PATTERN.fullmatch(guest_email.strip()):
-        raise ValueError("guest_email must be a valid email address.")
-    if not isinstance(guest_phone, str) or not _PHONE_PATTERN.fullmatch(guest_phone.strip()):
-        raise ValueError("guest_phone must be a valid phone number.")
-    return {
-        "guest_name": guest_name.strip(),
-        "guest_email": guest_email.strip(),
-        "guest_phone": guest_phone.strip(),
-    }
-
-
-def _validate_notes(notes: Any) -> str | None:
-    if notes is None:
-        return None
-    if not isinstance(notes, str):
-        raise ValueError("special_requests must be text.")
-    cleaned = notes.strip()
-    if len(cleaned) > 950:
-        raise ValueError("special_requests must be 950 characters or fewer.")
-    if _CARD_DATA_PATTERN.search(cleaned):
-        raise ValueError("special_requests must not contain payment-card data.")
-    return cleaned or None
-
-
-def _summary_hash(summary: dict[str, Any]) -> str:
-    fields = (
-        summary["hotel_id"],
-        summary["room_type_id"],
-        summary["rate_plan_id"],
-        summary.get("meal_plan_id"),
-        summary["check_in"],
-        summary["check_out"],
-        summary["adults"],
-        summary["children"],
-        summary["package_total"],
-        summary["total_amount"],
-        summary["currency_code"],
-    )
-    return hashlib.sha256("|".join(map(str, fields)).encode("utf-8")).hexdigest()
-
-
-def prepare_booking_summary(
-    hotel_id: int,
-    room_type_id: int,
-    rate_plan_id: int,
-    check_in: str,
-    check_out: str,
-    adults: int,
-    children: int = 0,
-    meal_plan_id: int | None = None,
-    package_total: int | float | str | Decimal = 0,
-    total_amount: int | float | str | Decimal | None = None,
-    currency_code: str = "USD",
-    guest_name: str | None = None,
-    guest_email: str | None = None,
-    guest_phone: str | None = None,
-    special_requests: str | None = None,
-) -> dict[str, Any]:
-    """Validate and normalize the exact booking summary requiring confirmation."""
-    try:
-        hotel_id = _positive_int(hotel_id, "hotel_id")
-        room_type_id = _positive_int(room_type_id, "room_type_id")
-        rate_plan_id = _positive_int(rate_plan_id, "rate_plan_id")
-        if meal_plan_id is not None:
-            meal_plan_id = _positive_int(meal_plan_id, "meal_plan_id")
-        adults = _positive_int(adults, "adults")
-        children = _non_negative_int(children, "children")
-        check_in_date = _stay_date(check_in, "check_in")
-        check_out_date = _stay_date(check_out, "check_out")
-        if check_out_date <= check_in_date:
-            raise ValueError("check_out must be after check_in.")
-        if not isinstance(currency_code, str) or not currency_code.strip():
-            raise ValueError("currency_code is required.")
-        package_amount = _money(package_total, "package_total")
-        if total_amount is None:
-            raise ValueError("total_amount is required.")
-        total = _money(total_amount, "total_amount")
-        contact = None
-        if any(value is not None for value in (guest_name, guest_email, guest_phone)):
-            contact = _validate_contact(guest_name, guest_email, guest_phone)
-        notes = _validate_notes(special_requests)
-    except ValueError as exc:
-        return {"success": False, "error": str(exc), "summary": None}
-
-    summary = {
-        "hotel_id": hotel_id,
-        "room_type_id": room_type_id,
-        "rate_plan_id": rate_plan_id,
-        "meal_plan_id": meal_plan_id,
-        "check_in": check_in_date.isoformat(),
-        "check_out": check_out_date.isoformat(),
-        "nights": (check_out_date - check_in_date).days,
-        "adults": adults,
-        "children": children,
-        "package_total": str(package_amount),
-        "total_amount": str(total),
-        "currency_code": currency_code.strip().upper(),
-        "special_requests": notes,
-        "contact": (
-            {
-                "guest_name": _mask(contact["guest_name"]),
-                "guest_email": _mask(contact["guest_email"], 1),
-                "guest_phone": _mask(contact["guest_phone"], 3),
-            }
-            if contact
-            else None
-        ),
-    }
-    summary["confirmation_token"] = _summary_hash(summary)
-    return {"success": True, "summary": summary}
-
-
-async def recheck_booking(
-    hotel_id: int,
-    room_type_id: int,
-    rate_plan_id: int,
-    check_in: str,
-    check_out: str,
-    adults: int,
-    children: int = 0,
-    meal_plan_id: int | None = None,
-    currency_code: str = "USD",
-) -> dict[str, Any]:
-    """Re-check live room availability and rate immediately before confirmation."""
-    try:
-        _positive_int(hotel_id, "hotel_id")
-        _positive_int(room_type_id, "room_type_id")
-        _positive_int(rate_plan_id, "rate_plan_id")
-        _positive_int(adults, "adults")
-        _non_negative_int(children, "children")
-        _stay_date(check_in, "check_in")
-        _stay_date(check_out, "check_out")
-    except ValueError as exc:
-        return {"success": False, "error": str(exc), "available": False}
-
-    availability = await check_room_availability(
-        hotel_id, check_in, check_out, room_type_id
-    )
-    if not availability.get("success") or not availability.get("available"):
-        return {
-            "success": availability.get("success", False),
-            "error": availability.get("error")
-            or "The selected room is no longer available.",
-            "available": False,
-            "availability": availability,
-        }
-
-    rate = await calculate_hotel_rate(
-        hotel_id=hotel_id,
-        rate_plan_id=rate_plan_id,
-        currency_code=currency_code,
-        meal_plan_id=meal_plan_id,
-        room_type_id=room_type_id,
-        start_date=check_in,
-        end_date=check_out,
-        pax_count=adults + children,
-    )
-    if not rate.get("success"):
-        return {
-            "success": False,
-            "error": rate.get("error") or "The selected rate could not be re-checked.",
-            "available": True,
-            "availability": availability,
-            "rate": rate,
-        }
-    return {
-        "success": True,
-        "available": True,
-        "availability": availability,
-        "rate": rate,
-    }
-
-
-async def create_booking(
-    summary: dict[str, Any],
-    confirmation_token: str,
-    idempotency_key: str,
-) -> dict[str, Any]:
-    """
-    Enforce the final booking boundary.
-
-    The supplied Swagger document has no guest-facing reservation-create operation
-    or complete create payload. It is unsafe to repurpose booking-feed/webhook
-    endpoints, so this tool reports the contract gap instead of making a write.
-    """
-    if not isinstance(summary, dict) or not summary:
-        return {"success": False, "error": "A booking summary is required.", "booking": None}
-    if not isinstance(confirmation_token, str) or confirmation_token != summary.get(
-        "confirmation_token"
-    ):
-        return {
-            "success": False,
-            "error": "The booking summary must be explicitly confirmed and unchanged.",
-            "booking": None,
-        }
-    if not isinstance(idempotency_key, str) or not idempotency_key.strip():
-        return {"success": False, "error": "idempotency_key is required.", "booking": None}
-    return {
-        "success": False,
-        "error": (
-            "The HotelMate PMS Swagger contract does not expose a supported "
-            "guest-booking creation operation."
-        ),
-        "error_code": "reservation_create_contract_missing",
-        "booking": None,
-        "idempotency_key": idempotency_key.strip(),
-    }
-
-
+from backend.service.state_service import default_state_service
 from backend.tools.default_agent_tools.common import (
     SessionContext,
     ToolDefinition,
     error_envelope,
     success_envelope,
-    validate_positive_int,
 )
 
+# ---------------------------------------------------------------------------
+# Module-level validation helpers & patterns
+# ---------------------------------------------------------------------------
 
-async def create_tentative_booking_via_feed(
-    ctx: SessionContext,
-    summary: dict[str, Any],
-    guest_details: dict[str, Any],
-) -> dict[str, Any]:
-    """
-    Creates a tentative reservation via POST /api/reservation/booking-feed.
-    Uses status='tentative' as instructed.
-    """
+_CARD_DATA_PATTERN = re.compile(
+    r"\b(?:\d[ -]*?){13,19}\b"
+    r"|\b(?:cvv|cvc|cid)\s*[:=]?\s*\d{3,4}\b"
+    r"|\b(?:0[1-9]|1[0-2])[/-](?:\d{2}|\d{4})\b",
+    re.IGNORECASE,
+)
+_EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_PHONE_PATTERN = re.compile(r"^\+?[0-9\s\-()]{7,20}$")
+
+
+def _positive_int(value: Any) -> int | None:
+    try:
+        val = int(value)
+        return val if val > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _non_negative_int(value: Any) -> int | None:
+    try:
+        val = int(value)
+        return val if val >= 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _stay_date(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    val = value.strip()
+    try:
+        date.fromisoformat(val)
+        return val
+    except ValueError:
+        return None
+
+
+def _money(value: Any) -> float | None:
+    try:
+        val = float(value)
+        return val if val >= 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _mask(value: str) -> str:
+    cleaned = value.strip()
+    if len(cleaned) <= 4:
+        return "***"
+    return f"{cleaned[:2]}***{cleaned[-2:]}"
+
+
+def _validate_contact(
+    name: str | None, email: str | None, phone: str | None
+) -> list[str]:
+    errors: list[str] = []
+    if not name or not name.strip():
+        errors.append("Guest name is required.")
+    elif len(name.strip()) < 2:
+        errors.append("Guest name must be at least 2 characters.")
+
+    if not email or not _EMAIL_PATTERN.match(email.strip()):
+        errors.append("Valid guest email is required.")
+
+    if not phone or not _PHONE_PATTERN.match(phone.strip()):
+        errors.append("Valid guest phone number is required.")
+    return errors
+
+
+def _validate_notes(notes: str | None) -> tuple[bool, str | None]:
+    if not notes:
+        return True, None
+    if _CARD_DATA_PATTERN.search(notes):
+        return False, "Payment card details detected in notes; redact before submitting."
+    if len(notes) > 1000:
+        return False, "Special requests must not exceed 1000 characters."
+    return True, None
+
+
+def _summary_hash(payload: Mapping[str, Any]) -> str:
+    serialized = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(serialized.encode("utf-8")).hexdigest()[:16]
+
+
+def _parse_dt(date_str: str) -> datetime | None:
+    """Safely parse ISO date or datetime string."""
+    try:
+        cleaned = date_str.replace("Z", "+00:00")
+        if "T" in cleaned or " " in cleaned:
+            return datetime.fromisoformat(cleaned)
+        return datetime.fromisoformat(cleaned + "T00:00:00")
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Tool Builder
+# ---------------------------------------------------------------------------
+
+def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
+    """Build all booking agent tools bound to the active session context."""
     hotel_id = ctx.hotel_id
     pms = ctx.pms
 
-    # Construct BookingRevisionDto structure
-    payload = {
-        "hotel_id": hotel_id,
-        "ota_name": "BookingEngine AI Assistant",
-        "status": "tentative",
-        "arrival_date": summary.get("stay", {}).get("check_in"),
-        "departure_date": summary.get("stay", {}).get("check_out"),
-        "amount": summary.get("pricing", {}).get("total_amount"),
-        "currency": summary.get("pricing", {}).get("currency_code", "USD"),
-        "customer": {
-            "name": guest_details.get("first_name", "Guest"),
-            "surname": guest_details.get("last_name", ""),
-            "mail": guest_details.get("email", ""),
-            "phone": guest_details.get("phone", ""),
-            "country": guest_details.get("country", ""),
-        },
-        "rooms": [
-            {
-                "hotel_room_type_id": summary.get("room_type_id"),
-                "rate_plan_id": summary.get("rate_plan_id"),
-                "checkin_date": summary.get("stay", {}).get("check_in"),
-                "checkout_date": summary.get("stay", {}).get("check_out"),
-                "amount": summary.get("pricing", {}).get("total_amount"),
-            }
-        ],
-    }
-
-    try:
-        res = await pms.post_json("/api/reservation/booking-feed", json_data={"data": [{"attributes": payload}]})
-        return success_envelope(data={
-            "reservation_id": res.get("id") or res.get("reservation_id") or "tentative_feed_ack",
-            "status": "tentative",
-            "summary": summary,
-        })
-    except Exception as exc:
-        return error_envelope("booking_feed_failed", str(exc))
-
-
-def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
-    """Build context-bound booking tools."""
-    hotel_id = ctx.hotel_id
-
-    async def prepare_summary(
-        room_type_id: int,
-        rate_plan_id: int,
-        check_in: str,
-        check_out: str,
-        adults: int,
-        total_amount: str,
-        children: int = 0,
-        currency_code: str = "USD",
-        meal_plan_id: int | None = None,
-        special_requests: str | None = None,
-    ) -> dict[str, Any]:
-        """Prepares a booking summary with pricing and stay details."""
-        res = prepare_booking_summary(
-            hotel_id=hotel_id,
-            room_type_id=room_type_id,
-            rate_plan_id=rate_plan_id,
-            check_in=check_in,
-            check_out=check_out,
-            adults=adults,
-            total_amount=total_amount,
-            children=children,
-            currency_code=currency_code,
-            meal_plan_id=meal_plan_id,
-            special_requests=special_requests,
-        )
-        if res.get("success"):
-            summary_data = res.get("summary")
-            try:
-                from backend.service.state_service import default_state_service
-                doc = await default_state_service.get_or_create(ctx.hotel_id, ctx.session_id)
-                await default_state_service.apply_booking_updates(
-                    hotel_id=ctx.hotel_id,
-                    session_id=ctx.session_id,
-                    updates={
-                        "step": "summary_shown",
-                        "summary_hash": summary_data.get("confirmation_token"),
-                        "quote_amount": summary_data.get("total_amount"),
-                    },
-                    writer_name="booking",
-                    max_retries=3,
-                )
-            except Exception:
-                pass
-            return success_envelope(
-                data=summary_data,
-                state_writes={
-                    "step": "summary_shown",
-                    "summary_hash": summary_data.get("confirmation_token"),
-                    "quote_amount": summary_data.get("total_amount"),
-                },
-            )
-        return error_envelope("prepare_summary_failed", res.get("error", "Error"))
-
-    async def confirm_booking(
-        confirmation_token: str,
-    ) -> dict[str, Any]:
-        """Records explicit guest confirmation of the exact booking summary."""
-        if not isinstance(confirmation_token, str) or not confirmation_token.strip():
-            return error_envelope("validation_error", "confirmation_token is required.")
-        token = confirmation_token.strip()
-        try:
-            from backend.service.state_service import default_state_service
-            doc = await default_state_service.get_or_create(ctx.hotel_id, ctx.session_id)
-            current_flow = doc.get("booking_flow") or {}
-            if current_flow.get("summary_hash") != token:
-                return error_envelope(
-                    "confirmation_mismatch",
-                    "The confirmation token does not match the active booking summary.",
-                )
-            await default_state_service.apply_booking_updates(
-                hotel_id=ctx.hotel_id,
-                session_id=ctx.session_id,
-                updates={
-                    "step": "confirmed",
-                    "confirmed_at": datetime.now(timezone.utc),
-                },
-                writer_name="booking",
-                max_retries=3,
-            )
-            return success_envelope(
-                data={"step": "confirmed", "confirmed": True},
-                state_writes={"step": "confirmed", "confirmed_at": datetime.now(timezone.utc).isoformat()},
-            )
-        except Exception as exc:
-            return error_envelope("state_error", str(exc))
-
-    async def recheck(
-        room_type_id: int,
-        rate_plan_id: int,
-        check_in: str,
-        check_out: str,
-        adults: int,
-        children: int = 0,
-        meal_plan_id: int | None = None,
-        currency_code: str = "USD",
-    ) -> dict[str, Any]:
-        """Re-checks live room availability and pricing totals."""
-        res = await recheck_booking(
-            hotel_id=hotel_id,
-            room_type_id=room_type_id,
-            rate_plan_id=rate_plan_id,
-            check_in=check_in,
-            check_out=check_out,
-            adults=adults,
-            children=children,
-            meal_plan_id=meal_plan_id,
-            currency_code=currency_code,
-        )
-        if res.get("success"):
-            try:
-                from backend.service.state_service import default_state_service
-                doc = await default_state_service.get_or_create(ctx.hotel_id, ctx.session_id)
-                current_flow = doc.get("booking_flow") or {}
-                if current_flow.get("step") == "confirmed":
-                    await default_state_service.apply_booking_updates(
-                        hotel_id=ctx.hotel_id,
-                        session_id=ctx.session_id,
-                        updates={"step": "rechecked"},
-                        writer_name="booking",
-                        max_retries=3,
-                    )
-            except Exception:
-                pass
-            return success_envelope(
-                data=res,
-                state_writes={"step": "rechecked"},
-            )
-        return error_envelope("recheck_failed", res.get("error", "Unavailable"), meta=res)
-
-    async def create_tentative(
-        summary: dict[str, Any],
-        confirmation_token: str,
-    ) -> dict[str, Any]:
-        """
-        Creates a tentative booking in PMS after confirmation and recheck.
-        Inputs: summary (dict), confirmation_token (str).
-        Output: reservation details and tentative status.
-        """
-        if not isinstance(summary, dict) or not summary:
-            return error_envelope("validation_error", "summary is required.")
-        if not isinstance(confirmation_token, str) or confirmation_token != summary.get("confirmation_token"):
-            return error_envelope("validation_error", "Invalid or mismatched confirmation_token.")
-
-        from backend.service.state_service import default_state_service
-        try:
-            doc = await default_state_service.get_or_create(ctx.hotel_id, ctx.session_id)
-            shared = doc.get("shared") or {}
-            flow = doc.get("booking_flow") or {}
-
-            # Check one booking per chat
-            if flow.get("step") in ("tentative_booked", "booked") and flow.get("pms_reservation_id"):
-                return success_envelope(data={
-                    "reservation_id": flow.get("pms_reservation_id"),
-                    "reservation_no": flow.get("pms_reservation_no"),
-                    "status": "tentative",
-                    "existing": True,
-                })
-
-            # Check state machine preconditions
-            if flow.get("step") not in ("confirmed", "rechecked"):
-                return error_envelope(
-                    "precondition_failed",
-                    f"Cannot create tentative booking in current step '{flow.get('step')}'. Recheck required.",
-                )
-
-            idempotency_key = default_state_service.calculate_idempotency_key(
-                ctx.hotel_id, ctx.session_id, confirmation_token
-            )
-
-            guest_details = {
-                "first_name": shared.get("guest_name") or "Guest",
-                "last_name": "",
-                "email": shared.get("guest_email") or "",
-                "phone": shared.get("guest_phone") or "",
-                "country": shared.get("country") or "",
-            }
-
-            feed_res = await create_tentative_booking_via_feed(ctx, summary, guest_details)
-            if not feed_res.get("success"):
-                return feed_res
-
-            feed_data = feed_res.get("data") or {}
-            reservation_id = str(feed_data.get("reservation_id") or "")
-            reservation_no = str(feed_data.get("reservation_no") or reservation_id)
-
-            # Update booking flow to tentative_booked
-            await default_state_service.apply_booking_updates(
-                hotel_id=ctx.hotel_id,
-                session_id=ctx.session_id,
-                updates={
-                    "step": "tentative_booked",
-                    "idempotency_key": idempotency_key,
-                    "pms_reservation_id": reservation_id,
-                    "pms_reservation_no": reservation_no,
-                    "pms_booking_id": reservation_id,
-                },
-                writer_name="booking",
-                max_retries=3,
-            )
-
-            return success_envelope(
-                data={
-                    "reservation_id": reservation_id,
-                    "reservation_no": reservation_no,
-                    "status": "tentative",
-                    "idempotency_key": idempotency_key,
-                },
-                state_writes={
-                    "step": "tentative_booked",
-                    "idempotency_key": idempotency_key,
-                    "pms_reservation_id": reservation_id,
-                    "pms_reservation_no": reservation_no,
-                    "pms_booking_id": reservation_id,
-                },
-            )
-        except Exception as exc:
-            return error_envelope("booking_error", str(exc))
-
-    # ------------------------------------------------------------------ #
-    #  Tools strictly implementing updated Booking_agent.svg flow        #
-    # ------------------------------------------------------------------ #
-
     async def validate_booking_handoff(
-        check_in: str | None = None,
-        check_out: str | None = None,
-        room_type_id: int | None = None,
-        rate_plan_id: int | None = None,
+        check_in: str,
+        check_out: str,
+        room_type_id: int,
+        rate_plan_id: int,
         meal_plan_id: int | None = None,
-        adults: int | None = None,
-        children: int | None = None,
+        adults: int = 1,
+        children: int = 0,
     ) -> dict[str, Any]:
-        """Validate whether the handoff from Availability agent contains a complete selection."""
-        missing = []
-        if not check_in:
-            missing.append("check_in")
-        if not check_out:
-            missing.append("check_out")
-        if not room_type_id:
-            missing.append("room_type_id")
-        if not rate_plan_id:
-            missing.append("rate_plan_id")
-        if adults is None or adults < 1:
-            missing.append("adults")
+        """Validate that all upstream booking requirements are met before proceeding.
+
+        Inputs: check_in (str), check_out (str), room_type_id (int), rate_plan_id (int), meal_plan_id (int, optional), adults (int), children (int).
+        Output: handoff validation status and missing field indicators.
+        """
+        missing: list[str] = []
+        c_in = _stay_date(check_in)
+        c_out = _stay_date(check_out)
+        rt_id = _positive_int(room_type_id)
+        rp_id = _positive_int(rate_plan_id)
+        ad = _positive_int(adults)
+        ch = _non_negative_int(children)
+
+        if not c_in:
+            missing.append("check_in (valid YYYY-MM-DD)")
+        if not c_out:
+            missing.append("check_out (valid YYYY-MM-DD)")
+        if c_in and c_out and c_in >= c_out:
+            missing.append("check_out must be after check_in")
+        if not rt_id:
+            missing.append("room_type_id (positive integer)")
+        if not rp_id:
+            missing.append("rate_plan_id (positive integer)")
+        if ad is None or ad < 1:
+            missing.append("adults (at least 1)")
+        if ch is None:
+            missing.append("children (non-negative integer)")
 
         if missing:
-            return success_envelope(
-                data={
-                    "selection_complete": False,
-                    "missing_details": missing,
-                    "action": "handoff_to_availability",
-                    "message": f"Selection incomplete. Missing: {', '.join(missing)}. Returning to Availability Agent.",
-                }
+            return error_envelope(
+                "BOOKING_HANDOFF_INCOMPLETE",
+                f"Missing or invalid handoff parameters: {', '.join(missing)}",
+                details={"missing": missing},
             )
 
-        writes: dict[str, Any] = {
-            "check_in": check_in,
-            "check_out": check_out,
-            "room_type_id": room_type_id,
-            "rate_plan_id": rate_plan_id,
-            "adults": adults,
-            "children": children or 0,
-        }
-        if meal_plan_id:
-            writes["meal_plan_id"] = meal_plan_id
+        mp_id = _positive_int(meal_plan_id) if meal_plan_id is not None else None
+
+        default_state_service.apply_booking_updates(
+            ctx.session_id,
+            room_type_id=rt_id,
+            rate_plan_id=rp_id,
+            meal_plan_id=mp_id,
+            check_in=c_in,
+            check_out=c_out,
+            adults=ad,
+            children=ch or 0,
+            step="handoff_validated",
+        )
 
         return success_envelope(
-            data={
-                "selection_complete": True,
-                "check_in": check_in,
-                "check_out": check_out,
-                "room_type_id": room_type_id,
-                "rate_plan_id": rate_plan_id,
-                "meal_plan_id": meal_plan_id,
-                "adults": adults,
-                "children": children or 0,
-            },
-            state_writes=writes,
+            {
+                "valid": True,
+                "handoff": {
+                    "check_in": c_in,
+                    "check_out": c_out,
+                    "room_type_id": rt_id,
+                    "rate_plan_id": rp_id,
+                    "meal_plan_id": mp_id,
+                    "adults": ad,
+                    "children": ch or 0,
+                },
+                "status": "handoff_validated",
+            }
         )
 
     async def record_booking_selection(
@@ -628,57 +208,140 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
         rate_plan_id: int,
         meal_plan_id: int | None = None,
     ) -> dict[str, Any]:
-        """Record selection and verify physical room assignment while keeping room numbers internal."""
-        try:
-            _positive_int(room_type_id, "room_type_id")
-            _positive_int(rate_plan_id, "rate_plan_id")
-            if meal_plan_id is not None:
-                _positive_int(meal_plan_id, "meal_plan_id")
-            # Query internal rooms to ensure room exists, but do not expose room numbers to guest
-            available_rooms = await ctx.pms.get_available_rooms(
-                hotel_id=ctx.hotel_id,
-                room_type_id=room_type_id,
-                check_in="2026-12-01",
-                check_out="2026-12-02",
+        """Record the guest's confirmed room, rate plan, and optional meal plan selection.
+
+        Inputs: room_type_id (int), rate_plan_id (int), meal_plan_id (int, optional).
+        Output: recorded selection summary and validation status.
+        """
+        rt_id = _positive_int(room_type_id)
+        rp_id = _positive_int(rate_plan_id)
+        if not rt_id:
+            return error_envelope(
+                "INVALID_ROOM_TYPE", "room_type_id must be a positive integer"
             )
-        except Exception:
-            available_rooms = []
+        if not rp_id:
+            return error_envelope(
+                "INVALID_RATE_PLAN", "rate_plan_id must be a positive integer"
+            )
 
-        writes: dict[str, Any] = {
-            "room_type_id": room_type_id,
-            "rate_plan_id": rate_plan_id,
-        }
-        if meal_plan_id:
-            writes["meal_plan_id"] = meal_plan_id
+        mp_id = _positive_int(meal_plan_id) if meal_plan_id is not None else None
 
-        return success_envelope(
-            data={
-                "selection_recorded": True,
-                "room_type_id": room_type_id,
-                "rate_plan_id": rate_plan_id,
-                "meal_plan_id": meal_plan_id,
-                "room_assignment_internal": True,
-            },
-            state_writes=writes,
+        default_state_service.apply_booking_updates(
+            ctx.session_id,
+            room_type_id=rt_id,
+            rate_plan_id=rp_id,
+            meal_plan_id=mp_id,
+            step="selection_recorded",
         )
 
-    async def record_booking_remarks(remarks: str | None = None) -> dict[str, Any]:
-        """Record guest special requests/remarks or accept guest decline."""
-        cleaned_notes = None
-        if remarks and remarks.strip():
-            cleaned_notes = _validate_notes(remarks)
+        return success_envelope(
+            {
+                "recorded": True,
+                "room_type_id": rt_id,
+                "rate_plan_id": rp_id,
+                "meal_plan_id": mp_id,
+                "step": "selection_recorded",
+            }
+        )
 
-        writes: dict[str, Any] = {}
-        if cleaned_notes:
-            writes["special_requests"] = cleaned_notes
+    async def record_booking_remarks(
+        remarks: str | None = None,
+    ) -> dict[str, Any]:
+        """Record guest special requests or remarks after validating for payment-card safety.
+
+        Inputs: remarks (str, optional special requests).
+        Output: confirmation that remarks were recorded safely.
+        """
+        valid, err = _validate_notes(remarks)
+        if not valid:
+            return error_envelope("INVALID_REMARKS", err or "Invalid remarks provided.")
+
+        default_state_service.apply_booking_updates(
+            ctx.session_id,
+            notes=remarks.strip() if remarks else None,
+        )
 
         return success_envelope(
-            data={
-                "remarks_recorded": True,
-                "special_requests": cleaned_notes or "none",
-                "declined": cleaned_notes is None,
-            },
-            state_writes=writes,
+            {
+                "recorded": True,
+                "has_remarks": bool(remarks and remarks.strip()),
+                "remarks_preview": (remarks.strip()[:60] + "...") if remarks and len(remarks.strip()) > 60 else (remarks.strip() if remarks else None),
+            }
+        )
+
+    async def record_guest_name(guest_name: str) -> dict[str, Any]:
+        """Record the primary guest's full name.
+
+        Inputs: guest_name (str, primary guest name).
+        Output: confirmation and masked name preview.
+        """
+        name = guest_name.strip() if isinstance(guest_name, str) else ""
+        if len(name) < 2:
+            return error_envelope(
+                "INVALID_GUEST_NAME", "Guest name must be at least 2 characters."
+            )
+
+        default_state_service.update_shared_state(
+            ctx.session_id,
+            booking_updates={"guest_name": name},
+        )
+
+        return success_envelope(
+            {
+                "recorded": True,
+                "field": "guest_name",
+                "preview": _mask(name),
+            }
+        )
+
+    async def record_guest_email(guest_email: str) -> dict[str, Any]:
+        """Record the guest's contact email address after format validation.
+
+        Inputs: guest_email (str, valid email address).
+        Output: confirmation and masked email preview.
+        """
+        email = guest_email.strip() if isinstance(guest_email, str) else ""
+        if not _EMAIL_PATTERN.match(email):
+            return error_envelope(
+                "INVALID_GUEST_EMAIL", "A valid email address is required."
+            )
+
+        default_state_service.update_shared_state(
+            ctx.session_id,
+            booking_updates={"guest_email": email},
+        )
+
+        return success_envelope(
+            {
+                "recorded": True,
+                "field": "guest_email",
+                "preview": _mask(email),
+            }
+        )
+
+    async def record_guest_phone(guest_phone: str) -> dict[str, Any]:
+        """Record the guest's contact phone number after format validation.
+
+        Inputs: guest_phone (str, contact phone number).
+        Output: confirmation and masked phone preview.
+        """
+        phone = guest_phone.strip() if isinstance(guest_phone, str) else ""
+        if not _PHONE_PATTERN.match(phone):
+            return error_envelope(
+                "INVALID_GUEST_PHONE", "A valid phone number (7-20 digits) is required."
+            )
+
+        default_state_service.update_shared_state(
+            ctx.session_id,
+            booking_updates={"guest_phone": phone},
+        )
+
+        return success_envelope(
+            {
+                "recorded": True,
+                "field": "guest_phone",
+                "preview": _mask(phone),
+            }
         )
 
     async def verify_booking_complete(
@@ -686,226 +349,574 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
         guest_email: str | None = None,
         guest_phone: str | None = None,
     ) -> dict[str, Any]:
-        """Verify that all details are recorded with nothing missing and return to Coordinator."""
-        missing = []
-        if not guest_name:
-            missing.append("guest_name")
-        if not guest_email:
-            missing.append("guest_email")
-        if not guest_phone:
-            missing.append("guest_phone")
+        """Verify that all required guest contact fields and stay details are complete.
 
-        if missing:
+        Inputs: guest_name (str, optional override), guest_email (str, optional override), guest_phone (str, optional override).
+        Output: completion status, missing fields, and readiness for summary generation.
+        """
+        state = default_state_service.get_state(ctx.session_id)
+        booking_state = (state or {}).get("booking", {})
+
+        name = guest_name or booking_state.get("guest_name")
+        email = guest_email or booking_state.get("guest_email")
+        phone = guest_phone or booking_state.get("guest_phone")
+
+        contact_errors = _validate_contact(name, email, phone)
+
+        missing_details: list[str] = []
+        if not booking_state.get("check_in"):
+            missing_details.append("check_in")
+        if not booking_state.get("check_out"):
+            missing_details.append("check_out")
+        if not booking_state.get("room_type_id"):
+            missing_details.append("room_type_id")
+        if not booking_state.get("rate_plan_id"):
+            missing_details.append("rate_plan_id")
+
+        all_errors = contact_errors + missing_details
+        if all_errors:
+            return error_envelope(
+                "BOOKING_INCOMPLETE",
+                f"Booking details incomplete: {'; '.join(all_errors)}",
+                details={
+                    "contact_errors": contact_errors,
+                    "missing_details": missing_details,
+                    "is_complete": False,
+                },
+            )
+
+        return success_envelope(
+            {
+                "is_complete": True,
+                "guest_name": _mask(name),
+                "guest_email": _mask(email),
+                "guest_phone": _mask(phone),
+                "ready_for_summary": True,
+            }
+        )
+
+    async def prepare_booking_summary(
+        room_type_id: int,
+        rate_plan_id: int,
+        check_in: str,
+        check_out: str,
+        adults: int,
+        total_amount: float,
+        currency: str,
+        children: int = 0,
+        meal_plan_id: int | None = None,
+        special_requests: str | None = None,
+        guest_name: str | None = None,
+        guest_email: str | None = None,
+        guest_phone: str | None = None,
+    ) -> dict[str, Any]:
+        """Prepare a hash-locked booking summary for guest review prior to payment.
+
+        Inputs: room_type_id (int), rate_plan_id (int), check_in (str), check_out (str), adults (int), total_amount (float), currency (str), children (int), meal_plan_id (int, optional), special_requests (str, optional), guest_name (str, optional), guest_email (str, optional), guest_phone (str, optional).
+        Output: structured booking summary and SHA-256 confirmation_token hash.
+        """
+        c_in = _stay_date(check_in)
+        c_out = _stay_date(check_out)
+        rt_id = _positive_int(room_type_id)
+        rp_id = _positive_int(rate_plan_id)
+        ad = _positive_int(adults)
+        ch = _non_negative_int(children) or 0
+        amt = _money(total_amount)
+        curr = (currency or "").strip().upper()
+
+        if not (c_in and c_out and c_in < c_out and rt_id and rp_id and ad and amt is not None and curr):
+            return error_envelope(
+                "INVALID_SUMMARY_PAYLOAD",
+                "Invalid parameters for booking summary generation.",
+            )
+
+        valid_notes, note_err = _validate_notes(special_requests)
+        if not valid_notes:
+            return error_envelope("INVALID_NOTES", note_err or "Invalid notes.")
+
+        state = default_state_service.get_state(ctx.session_id)
+        booking_state = (state or {}).get("booking", {})
+
+        final_name = guest_name or booking_state.get("guest_name")
+        final_email = guest_email or booking_state.get("guest_email")
+        final_phone = guest_phone or booking_state.get("guest_phone")
+
+        contact_errors = _validate_contact(final_name, final_email, final_phone)
+        if contact_errors:
+            return error_envelope(
+                "INCOMPLETE_CONTACT",
+                f"Guest contact details incomplete: {'; '.join(contact_errors)}",
+            )
+
+        mp_id = _positive_int(meal_plan_id) if meal_plan_id is not None else booking_state.get("meal_plan_id")
+
+        summary_payload = {
+            "hotel_id": hotel_id,
+            "room_type_id": rt_id,
+            "rate_plan_id": rp_id,
+            "meal_plan_id": mp_id,
+            "check_in": c_in,
+            "check_out": c_out,
+            "adults": ad,
+            "children": ch,
+            "total_amount": amt,
+            "currency": curr,
+            "guest_name": final_name.strip(),
+            "guest_email": final_email.strip(),
+            "guest_phone": final_phone.strip(),
+            "special_requests": special_requests.strip() if special_requests else None,
+        }
+
+        confirmation_token = _summary_hash(summary_payload)
+
+        # Apply to shared session state
+        default_state_service.apply_booking_updates(
+            ctx.session_id,
+            room_type_id=rt_id,
+            rate_plan_id=rp_id,
+            meal_plan_id=mp_id,
+            check_in=c_in,
+            check_out=c_out,
+            adults=ad,
+            children=ch,
+            guest_name=final_name.strip(),
+            guest_email=final_email.strip(),
+            guest_phone=final_phone.strip(),
+            notes=special_requests.strip() if special_requests else None,
+            total_amount=amt,
+            currency=curr,
+            summary_hash=confirmation_token,
+            step="summary_prepared",
+        )
+
+        display_summary = dict(summary_payload)
+        display_summary["guest_name"] = _mask(final_name)
+        display_summary["guest_email"] = _mask(final_email)
+        display_summary["guest_phone"] = _mask(final_phone)
+
+        return success_envelope(
+            {
+                "summary": display_summary,
+                "confirmation_token": confirmation_token,
+                "status": "summary_prepared",
+                "instructions": (
+                    "Present this summary to the guest for explicit confirmation before booking/payment handoff. "
+                    "Confirmation token must match during subsequent booking calls."
+                ),
+            }
+        )
+
+    async def confirm_booking_summary(confirmation_token: str) -> dict[str, Any]:
+        """Record explicit guest confirmation of the prepared booking summary.
+
+        Inputs: confirmation_token (str, the SHA-256 token returned by prepare_booking_summary).
+        Output: confirmation verification result and transition status.
+        """
+        token = confirmation_token.strip() if isinstance(confirmation_token, str) else ""
+        if not token:
+            return error_envelope(
+                "MISSING_TOKEN", "confirmation_token is required to confirm booking."
+            )
+
+        state = default_state_service.get_state(ctx.session_id)
+        booking_state = (state or {}).get("booking", {})
+        saved_token = booking_state.get("summary_hash")
+
+        if not saved_token:
+            return error_envelope(
+                "NO_SUMMARY_FOUND",
+                "No booking summary found in session state. Call prepare_booking_summary first.",
+            )
+
+        if token != saved_token:
+            return error_envelope(
+                "TOKEN_MISMATCH",
+                "Provided confirmation token does not match active summary. Re-present summary to guest.",
+            )
+
+        default_state_service.apply_booking_updates(
+            ctx.session_id,
+            step="confirmed",
+        )
+
+        return success_envelope(
+            {
+                "confirmed": True,
+                "confirmation_token": token,
+                "step": "confirmed",
+                "ready_for_tentative_booking": True,
+            }
+        )
+
+    async def recheck_booking(
+        room_type_id: int,
+        rate_plan_id: int,
+        check_in: str,
+        check_out: str,
+        adults: int,
+        children: int = 0,
+        expected_total: float | None = None,
+        meal_plan_id: int | None = None,
+    ) -> dict[str, Any]:
+        """Perform a real-time availability and pricing sanity check against PMS before finalizing.
+
+        Inputs: room_type_id (int), rate_plan_id (int), check_in (str), check_out (str), adults (int), children (int), expected_total (float, optional), meal_plan_id (int, optional).
+        Output: availability confirmation, updated pricing, and price-drift check.
+        """
+        c_in = _stay_date(check_in)
+        c_out = _stay_date(check_out)
+        rt_id = _positive_int(room_type_id)
+        rp_id = _positive_int(rate_plan_id)
+        ad = _positive_int(adults)
+        ch = _non_negative_int(children) or 0
+
+        if not (c_in and c_out and c_in < c_out and rt_id and rp_id and ad):
+            return error_envelope(
+                "INVALID_RECHECK_PARAMS", "Invalid parameters for recheck_booking."
+            )
+
+        # 1. Check room availability
+        target_in = _parse_dt(c_in)
+        target_out = _parse_dt(c_out)
+
+        try:
+            avail_resp = await pms.get_room_type_availability(hotel_id)
+            avail_records = avail_resp.get("data") if isinstance(avail_resp, dict) and "data" in avail_resp else avail_resp
+            if not isinstance(avail_records, list):
+                avail_records = []
+        except Exception as e:
+            return error_envelope("AVAILABILITY_CHECK_FAILED", f"Error checking room availability: {e}")
+
+        room_available = False
+        for rec in avail_records:
+            if not isinstance(rec, dict):
+                continue
+            r_rt = rec.get("roomTypeId") or rec.get("room_type_id")
+            if r_rt != rt_id:
+                continue
+
+            r_from = _parse_dt(str(rec.get("availableFrom") or rec.get("from_date") or ""))
+            r_to = _parse_dt(str(rec.get("availableTo") or rec.get("to_date") or ""))
+            count = rec.get("availableRooms") or rec.get("available_count") or 0
+
+            if r_from and r_to and target_in and target_out:
+                if r_from <= target_in and r_to >= target_out and count > 0:
+                    room_available = True
+                    break
+            elif count > 0:
+                room_available = True
+                break
+
+        if not room_available:
+            return error_envelope(
+                "ROOM_UNAVAILABLE",
+                "Selected room type is no longer available for the requested stay dates.",
+            )
+
+        # 2. Check full-house stop-sell
+        try:
+            fh_resp = await pms.get_json(
+                "/api/ibe/full-house-availability",
+                params={"hotelId": hotel_id},
+            )
+            fh_records = fh_resp.get("data") if isinstance(fh_resp, dict) and "data" in fh_resp else fh_resp
+            if isinstance(fh_records, list):
+                for rec in fh_records:
+                    if not isinstance(rec, dict):
+                        continue
+                    if rec.get("isFullHouse") or rec.get("stopSell"):
+                        f_from = _parse_dt(str(rec.get("startDate") or rec.get("from") or ""))
+                        f_to = _parse_dt(str(rec.get("endDate") or rec.get("to") or ""))
+                        if f_from and f_to and target_in and target_out:
+                            if not (target_out <= f_from or target_in >= f_to):
+                                return error_envelope(
+                                    "STOP_SELL_ACTIVE",
+                                    "The hotel is operating under full-house stop-sell restrictions for these dates.",
+                                )
+        except Exception:
+            # Non-fatal if endpoint unavailable, continue
+            pass
+
+        # 3. Re-calculate rate
+        calc_params = {
+            "hotelId": hotel_id,
+            "roomTypeId": rt_id,
+            "ratePlanId": rp_id,
+            "checkIn": c_in,
+            "checkOut": c_out,
+            "adults": ad,
+            "children": ch,
+        }
+        if meal_plan_id:
+            calc_params["mealPlanId"] = meal_plan_id
+
+        try:
+            rate_resp = await pms.get_json(
+                "/api/hotelrateplans/calculate-rate",
+                params=calc_params,
+            )
+            rate_data = rate_resp.get("data") if isinstance(rate_resp, dict) and "data" in rate_resp else rate_resp
+        except Exception as e:
+            return error_envelope("RATE_CALCULATION_FAILED", f"Error rechecking rate: {e}")
+
+        current_total = None
+        if isinstance(rate_data, dict):
+            current_total = rate_data.get("totalAmount") or rate_data.get("total") or rate_data.get("amount")
+        if current_total is not None:
+            current_total = float(current_total)
+
+        price_drift = False
+        drift_amount = 0.0
+        if expected_total is not None and current_total is not None:
+            drift_amount = round(abs(current_total - float(expected_total)), 2)
+            if drift_amount > 0.01:
+                price_drift = True
+
+        default_state_service.apply_booking_updates(
+            ctx.session_id,
+            step="rechecked",
+        )
+
+        return success_envelope(
+            {
+                "recheck_passed": True,
+                "room_available": True,
+                "current_total": current_total,
+                "price_drift_detected": price_drift,
+                "drift_amount": drift_amount,
+                "step": "rechecked",
+            }
+        )
+
+    async def create_tentative_booking(
+        summary: dict[str, Any],
+        confirmation_token: str,
+    ) -> dict[str, Any]:
+        """Create a tentative reservation feed entry in PMS prior to payment gateway handoff.
+
+        Inputs: summary (dict, booking summary details), confirmation_token (str, matching SHA-256 token).
+        Output: reservation creation response including reservation ID and tentative status.
+        """
+        token = confirmation_token.strip() if isinstance(confirmation_token, str) else ""
+        if not token:
+            return error_envelope(
+                "MISSING_CONFIRMATION_TOKEN",
+                "confirmation_token is required to finalize tentative booking.",
+            )
+
+        state = default_state_service.get_state(ctx.session_id)
+        booking_state = (state or {}).get("booking", {})
+
+        # Idempotency check: if reservation already created for this session
+        existing_res_id = booking_state.get("reservation_id")
+        if existing_res_id:
             return success_envelope(
-                data={
-                    "details_complete": False,
-                    "missing_fields": missing,
-                    "message": f"Please provide: {', '.join(missing)}.",
+                {
+                    "reservation_id": existing_res_id,
+                    "status": booking_state.get("booking_status", "tentative"),
+                    "already_created": True,
+                    "message": "Tentative booking has already been created for this session.",
                 }
             )
 
-        writes = {
-            "guest_name": guest_name.strip(),
-            "guest_email": guest_email.strip(),
-            "guest_phone": guest_phone.strip(),
+        saved_token = booking_state.get("summary_hash")
+        if not saved_token or saved_token != token:
+            return error_envelope(
+                "TOKEN_MISMATCH",
+                "confirmation_token does not match active booking summary. Please re-confirm summary.",
+            )
+
+        # Check step state
+        step = booking_state.get("step")
+        if step not in ("confirmed", "rechecked"):
+            return error_envelope(
+                "PRECONDITION_FAILED",
+                f"Booking must be in confirmed or rechecked status (current: {step}).",
+            )
+
+        # Construct reservation feed payload
+        c_in = summary.get("check_in") or booking_state.get("check_in")
+        c_out = summary.get("check_out") or booking_state.get("check_out")
+        rt_id = summary.get("room_type_id") or booking_state.get("room_type_id")
+        rp_id = summary.get("rate_plan_id") or booking_state.get("rate_plan_id")
+        mp_id = summary.get("meal_plan_id") or booking_state.get("meal_plan_id")
+        ad = summary.get("adults") or booking_state.get("adults", 1)
+        ch = summary.get("children") or booking_state.get("children", 0)
+        tot = summary.get("total_amount") or booking_state.get("total_amount")
+        curr = summary.get("currency") or booking_state.get("currency", "USD")
+        g_name = summary.get("guest_name") or booking_state.get("guest_name")
+        g_email = summary.get("guest_email") or booking_state.get("guest_email")
+        g_phone = summary.get("guest_phone") or booking_state.get("guest_phone")
+        notes = summary.get("special_requests") or booking_state.get("notes")
+
+        feed_payload = {
+            "hotelId": hotel_id,
+            "roomTypeId": rt_id,
+            "ratePlanId": rp_id,
+            "mealPlanId": mp_id,
+            "checkInDate": c_in,
+            "checkOutDate": c_out,
+            "adults": ad,
+            "children": ch,
+            "totalAmount": tot,
+            "currency": curr,
+            "guestName": g_name,
+            "guestEmail": g_email,
+            "guestPhone": g_phone,
+            "specialRequests": notes,
+            "status": "tentative",
+            "source": "IBE_AI_ASSISTANT",
         }
 
-        return success_envelope(
-            data={
-                "details_complete": True,
-                "action": "back_to_coordinator",
-                "summary": "All details complete. Returning to Coordinator for pricing, upselling, and confirmation.",
-            },
-            state_writes=writes,
+        try:
+            # POST /api/reservation/booking-feed
+            pms_resp = await pms.post_json(
+                "/api/reservation/booking-feed",
+                json_data=feed_payload,
+            )
+        except Exception as e:
+            return error_envelope(
+                "PMS_CREATION_FAILED",
+                f"Failed to create tentative reservation with PMS: {e}",
+            )
+
+        resp_data = pms_resp.get("data") if isinstance(pms_resp, dict) and "data" in pms_resp else pms_resp
+        res_id = None
+        if isinstance(resp_data, dict):
+            res_id = (
+                resp_data.get("reservationId")
+                or resp_data.get("reservation_id")
+                or resp_data.get("id")
+            )
+        elif isinstance(resp_data, (int, str)):
+            res_id = resp_data
+
+        if not res_id:
+            # Fallback identifier if PMS response doesn't expose an explicit ID
+            res_id = f"TENTATIVE-{hotel_id}-{token[:8].upper()}"
+
+        default_state_service.apply_booking_updates(
+            ctx.session_id,
+            reservation_id=res_id,
+            booking_status="tentative",
+            step="tentative_created",
         )
 
-    # ------------------------------------------------------------------ #
-    #  Guest contact recording tools — run inside the session process     #
-    #  and persist directly to agent_states in MongoDB.                   #
-    # ------------------------------------------------------------------ #
-
-    async def record_guest_name(guest_name: str) -> dict[str, Any]:
-        """
-        Persist the guest's full name to the shared session state in MongoDB.
-        Inputs: guest_name (str, required, 1-120 chars).
-        Output: success confirmation or validation error.
-        """
-        if not isinstance(guest_name, str) or not guest_name.strip():
-            return error_envelope("validation_error", "guest_name is required.")
-        name = guest_name.strip()
-        if len(name) > 120:
-            return error_envelope("validation_error", "guest_name must be 120 characters or fewer.")
-        try:
-            from backend.service.state_service import default_state_service
-            doc = await default_state_service.get_or_create(ctx.hotel_id, ctx.session_id)
-            await default_state_service.update_shared_state(
-                hotel_id=ctx.hotel_id,
-                session_id=ctx.session_id,
-                expected_version=doc.get("version", 1),
-                updates={"guest_name": name},
-                writer_name="booking",
-            )
-            return success_envelope(
-                data={"field": "guest_name", "recorded": True},
-                state_writes={"guest_name": name},
-            )
-        except Exception as exc:
-            return error_envelope("state_error", str(exc))
-
-    async def record_guest_email(guest_email: str) -> dict[str, Any]:
-        """
-        Persist the guest's email address to the shared session state in MongoDB.
-        Inputs: guest_email (str, valid email address).
-        Output: success confirmation or validation error.
-        """
-        if not isinstance(guest_email, str) or not _EMAIL_PATTERN.fullmatch(guest_email.strip()):
-            return error_envelope("validation_error", "guest_email must be a valid email address.")
-        email = guest_email.strip()
-        try:
-            from backend.service.state_service import default_state_service
-            doc = await default_state_service.get_or_create(ctx.hotel_id, ctx.session_id)
-            await default_state_service.update_shared_state(
-                hotel_id=ctx.hotel_id,
-                session_id=ctx.session_id,
-                expected_version=doc.get("version", 1),
-                updates={"guest_email": email},
-                writer_name="booking",
-            )
-            return success_envelope(
-                data={"field": "guest_email", "recorded": True},
-                state_writes={"guest_email": email},
-            )
-        except Exception as exc:
-            return error_envelope("state_error", str(exc))
-
-    async def record_guest_phone(guest_phone: str) -> dict[str, Any]:
-        """
-        Persist the guest's phone number to the shared session state in MongoDB.
-        Inputs: guest_phone (str, international format preferred, e.g. +94711234567).
-        Output: success confirmation or validation error.
-        """
-        if not isinstance(guest_phone, str) or not _PHONE_PATTERN.fullmatch(guest_phone.strip()):
-            return error_envelope("validation_error", "guest_phone must be a valid phone number.")
-        phone = guest_phone.strip()
-        try:
-            from backend.service.state_service import default_state_service
-            doc = await default_state_service.get_or_create(ctx.hotel_id, ctx.session_id)
-            await default_state_service.update_shared_state(
-                hotel_id=ctx.hotel_id,
-                session_id=ctx.session_id,
-                expected_version=doc.get("version", 1),
-                updates={"guest_phone": phone},
-                writer_name="booking",
-            )
-            return success_envelope(
-                data={"field": "guest_phone", "recorded": True},
-                state_writes={"guest_phone": phone},
-            )
-        except Exception as exc:
-            return error_envelope("state_error", str(exc))
+        return success_envelope(
+            {
+                "reservation_id": res_id,
+                "status": "tentative",
+                "hotel_id": hotel_id,
+                "confirmation_token": token,
+                "step": "tentative_created",
+                "ready_for_payment": True,
+                "message": "Tentative reservation created. Ready for payment processing.",
+            }
+        )
 
     return [
         ToolDefinition(
             name="validate_booking_handoff",
             description=(
-                "Validates whether the handoff from the Availability Agent has complete details. "
-                "Inputs: check_in (optional str), check_out (optional str), room_type_id (optional int), rate_plan_id (optional int), meal_plan_id (optional int), adults (optional int), children (optional int). "
-                "Output: selection_complete boolean, missing_details list, and next action."
+                "Validate that all upstream booking requirements are met before proceeding. "
+                "Inputs: check_in (str), check_out (str), room_type_id (int), rate_plan_id (int), "
+                "meal_plan_id (int, optional), adults (int), children (int). "
+                "Output: handoff validation status and missing field indicators."
             ),
             fn=validate_booking_handoff,
         ),
         ToolDefinition(
             name="record_booking_selection",
             description=(
-                "Records selected room and rate while keeping physical room assignment internal. "
-                "Inputs: room_type_id (int), rate_plan_id (int), meal_plan_id (optional int). "
-                "Output: confirmation of recorded selection."
+                "Record the guest's confirmed room, rate plan, and optional meal plan selection. "
+                "Inputs: room_type_id (int), rate_plan_id (int), meal_plan_id (int, optional). "
+                "Output: recorded selection summary and validation status."
             ),
             fn=record_booking_selection,
         ),
         ToolDefinition(
             name="record_booking_remarks",
             description=(
-                "Records guest remarks or special requests, or records that the guest declined remarks. "
-                "Inputs: remarks (optional str). "
-                "Output: confirmation of recorded remarks and decline status."
+                "Record guest special requests or remarks after validating for payment-card safety. "
+                "Inputs: remarks (str, optional special requests). "
+                "Output: confirmation that remarks were recorded safely."
             ),
             fn=record_booking_remarks,
         ),
         ToolDefinition(
-            name="verify_booking_complete",
-            description=(
-                "Verifies that all details are recorded with nothing missing and prepares return to Coordinator. "
-                "Inputs: guest_name (optional str), guest_email (optional str), guest_phone (optional str). "
-                "Output: details_complete boolean, missing_fields list, and action."
-            ),
-            fn=verify_booking_complete,
-        ),
-        ToolDefinition(
-            name="prepare_booking_summary",
-            description=(
-                "Builds a normalized booking summary for the guest to confirm. "
-                "Inputs: room_type_id (int), rate_plan_id (int), check_in (ISO date), check_out (ISO date), adults (int>=1), total_amount (str/Decimal), children (optional int), currency_code (optional str), meal_plan_id (optional int), special_requests (optional str). "
-                "Output: booking summary with confirmation_token, stay details, and pricing."
-            ),
-            fn=prepare_summary,
-        ),
-        ToolDefinition(
-            name="confirm_booking_summary",
-            description=(
-                "Records explicit guest confirmation of the exact booking summary. "
-                "Call this when the guest says yes or explicitly confirms the summary. "
-                "Inputs: confirmation_token (str). "
-                "Output: confirmation status and step updated to confirmed."
-            ),
-            fn=confirm_booking,
-        ),
-        ToolDefinition(
-            name="recheck_booking",
-            description=(
-                "Re-checks availability and rates immediately before tentative booking creation. "
-                "Inputs: room_type_id (int), rate_plan_id (int), check_in (ISO date), check_out (ISO date), adults (int>=1), children (optional int), meal_plan_id (optional int), currency_code (optional str). "
-                "Output: availability status and fresh rate calculation."
-            ),
-            fn=recheck,
-        ),
-        ToolDefinition(
-            name="create_tentative_booking",
-            description=(
-                "Creates a tentative reservation in the PMS after guest confirmation and recheck. "
-                "Inputs: summary (dict), confirmation_token (str). "
-                "Output: reservation reference, tentative status, and idempotency key."
-            ),
-            fn=create_tentative,
-        ),
-        ToolDefinition(
             name="record_guest_name",
             description=(
-                "Records the guest's full name directly into the session state in MongoDB. "
-                "Call this as soon as the guest provides their name during booking. "
-                "Inputs: guest_name (str, 1-120 characters). "
-                "Output: success confirmation."
+                "Record the primary guest's full name. "
+                "Inputs: guest_name (str, primary guest name). "
+                "Output: confirmation and masked name preview."
             ),
             fn=record_guest_name,
         ),
         ToolDefinition(
             name="record_guest_email",
             description=(
-                "Records the guest's email address directly into the session state in MongoDB. "
-                "Call this as soon as the guest provides their email. "
+                "Record the guest's contact email address after format validation. "
                 "Inputs: guest_email (str, valid email address). "
-                "Output: success confirmation."
+                "Output: confirmation and masked email preview."
             ),
             fn=record_guest_email,
         ),
         ToolDefinition(
             name="record_guest_phone",
             description=(
-                "Records the guest's phone number directly into the session state in MongoDB. "
-                "Call this as soon as the guest provides their phone number. "
-                "Inputs: guest_phone (str, e.g. +94711234567). "
-                "Output: success confirmation."
+                "Record the guest's contact phone number after format validation. "
+                "Inputs: guest_phone (str, contact phone number). "
+                "Output: confirmation and masked phone preview."
             ),
             fn=record_guest_phone,
+        ),
+        ToolDefinition(
+            name="verify_booking_complete",
+            description=(
+                "Verify that all required guest contact fields and stay details are complete. "
+                "Inputs: guest_name (str, optional override), guest_email (str, optional override), guest_phone (str, optional override). "
+                "Output: completion status, missing fields, and readiness for summary generation."
+            ),
+            fn=verify_booking_complete,
+        ),
+        ToolDefinition(
+            name="prepare_booking_summary",
+            description=(
+                "Prepare a hash-locked booking summary for guest review prior to payment. "
+                "Inputs: room_type_id (int), rate_plan_id (int), check_in (str), check_out (str), "
+                "adults (int), total_amount (float), currency (str), children (int), "
+                "meal_plan_id (int, optional), special_requests (str, optional), "
+                "guest_name (str, optional), guest_email (str, optional), guest_phone (str, optional). "
+                "Output: structured booking summary and SHA-256 confirmation_token hash."
+            ),
+            fn=prepare_booking_summary,
+        ),
+        ToolDefinition(
+            name="confirm_booking_summary",
+            description=(
+                "Record explicit guest confirmation of the prepared booking summary. "
+                "Inputs: confirmation_token (str, the SHA-256 token returned by prepare_booking_summary). "
+                "Output: confirmation verification result and transition status."
+            ),
+            fn=confirm_booking_summary,
+        ),
+        ToolDefinition(
+            name="recheck_booking",
+            description=(
+                "Perform a real-time availability and pricing sanity check against PMS before finalizing. "
+                "Inputs: room_type_id (int), rate_plan_id (int), check_in (str), check_out (str), "
+                "adults (int), children (int), expected_total (float, optional), meal_plan_id (int, optional). "
+                "Output: availability confirmation, updated pricing, and price-drift check."
+            ),
+            fn=recheck_booking,
+        ),
+        ToolDefinition(
+            name="create_tentative_booking",
+            description=(
+                "Create a tentative reservation feed entry in PMS prior to payment gateway handoff. "
+                "Inputs: summary (dict, booking summary details), confirmation_token (str, matching SHA-256 token). "
+                "Output: reservation creation response including reservation ID and tentative status."
+            ),
+            fn=create_tentative_booking,
         ),
     ]
