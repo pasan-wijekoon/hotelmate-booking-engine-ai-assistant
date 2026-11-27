@@ -49,7 +49,11 @@ def shared_updates_for_tool(
     if not isinstance(data, dict):
         return None
 
-    if tool in ("check_availability", "list_available_room_types"):
+    if tool in (
+        "check_availability",
+        "list_available_room_types",
+        "get_available_room_types_with_rates",
+    ):
         updates: dict[str, Any] = {}
         current_shared = _shared_values(state)
         stay_changed = False
@@ -57,8 +61,10 @@ def shared_updates_for_tool(
             current_shared.get(field) is not None
             for field in ("check_in", "check_out", "adults", "children")
         )
-        if tool == "check_availability":
+        if tool in ("check_availability", "get_available_room_types_with_rates"):
             stay = data.get("stay")
+            if not isinstance(stay, dict):
+                stay = data
             if isinstance(stay, dict):
                 for field in ("check_in", "check_out"):
                     parsed_date = _validated_datetime(stay.get(field), field)
@@ -69,11 +75,12 @@ def shared_updates_for_tool(
                     stay_changed = True
                     updates[field] = parsed_date
 
+        party = data
         for field, validator in (
             ("adults", lambda value: isinstance(value, int) and not isinstance(value, bool) and value > 0),
             ("children", lambda value: isinstance(value, int) and not isinstance(value, bool) and value >= 0),
         ):
-            value = data.get(field)
+            value = party.get(field)
             if not validator(value):
                 continue
             if current_shared.get(field) == value:
