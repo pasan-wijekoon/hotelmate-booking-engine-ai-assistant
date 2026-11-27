@@ -168,7 +168,10 @@ class StateService:
                 "hotel_id": hotel_id,
                 "session_id": session_id,
                 "version": expected_version,
-            }).update({"$set": set_fields, "$inc": {"version": 1}}).find_one(UpdateResponse.NEW_DOCUMENT)
+            }).update(
+            {"$set": set_fields, "$inc": {"version": 1}},
+            response_type=UpdateResponse.NEW_DOCUMENT,
+        )
 
         if result is None:
             raise StateConflictError(
@@ -241,7 +244,7 @@ class StateService:
                     "$push": {"trace": {"$each": list(entries), "$slice": -max_entries}},
                     "$set": {"updated_by": "coordinator", "updated_at": datetime.now(timezone.utc)},
                     "$inc": {"version": 1},
-                }).find_one(UpdateResponse.NEW_DOCUMENT)
+                }, response_type=UpdateResponse.NEW_DOCUMENT)
             if result is not None:
                 return
             if attempt + 1 == max_retries:
@@ -303,7 +306,10 @@ class StateService:
                 "hotel_id": hotel_id,
                 "session_id": session_id,
                 "version": expected_version,
-            }).update({"$set": set_fields, "$inc": {"version": 1}}).find_one(UpdateResponse.NEW_DOCUMENT)
+            }).update(
+            {"$set": set_fields, "$inc": {"version": 1}},
+            response_type=UpdateResponse.NEW_DOCUMENT,
+        )
 
         if result is None:
             raise StateConflictError(

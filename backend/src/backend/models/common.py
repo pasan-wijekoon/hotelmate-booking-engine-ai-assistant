@@ -1,4 +1,5 @@
 from typing import Annotated, Any
+from beanie import PydanticObjectId
 from bson import ObjectId
 from pydantic import BaseModel, ConfigDict, GetJsonSchemaHandler
 from pydantic.json_schema import JsonSchemaValue
@@ -46,7 +47,10 @@ class _ObjectIdPydanticAnnotation:
         return handler(core_schema.str_schema())
 
 
-PyObjectId = Annotated[ObjectId, _ObjectIdPydanticAnnotation]
+# Beanie's Document.insert() calls extract_id_class() on the "id" field type and raises
+# ValueError("Unknown annotation: Annotated[ObjectId, ...]") for an Annotated alias.
+# PydanticObjectId is a real ObjectId subclass that validates from str and serializes to str.
+PyObjectId = PydanticObjectId
 
 
 class MongoBaseModel(BaseModel):
