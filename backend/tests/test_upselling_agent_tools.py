@@ -11,7 +11,7 @@ async def test_offer_hotel_packages_filters_hotel_minimum_stay_and_inactive(monk
         {
             "packageID": 11,
             "hotelId": 42,
-            "finAct": True,
+            "finAct": False,
             "packageCode": "BREAKFAST",
             "packageType": "Meal",
             "description": "Daily breakfast",
@@ -22,7 +22,7 @@ async def test_offer_hotel_packages_filters_hotel_minimum_stay_and_inactive(monk
         {
             "packageID": 12,
             "hotelId": 42,
-            "finAct": True,
+            "finAct": False,
             "packageCode": "SPA",
             "packageType": "Spa",
             "description": "Spa treatment",
@@ -33,14 +33,14 @@ async def test_offer_hotel_packages_filters_hotel_minimum_stay_and_inactive(monk
         {
             "packageID": 13,
             "hotelId": 99,
-            "finAct": True,
+            "finAct": False,
             "packageCode": "OTHER",
             "price": 10,
         },
         {
             "packageID": 14,
             "hotelId": 42,
-            "finAct": False,
+            "finAct": True,
             "packageCode": "INACTIVE",
             "price": 10,
         },
@@ -48,7 +48,7 @@ async def test_offer_hotel_packages_filters_hotel_minimum_stay_and_inactive(monk
     monkeypatch.setattr(
         Upselling_agent_tools,
         "fetch_hotel_packages",
-        AsyncMock(return_value=[item for item in packages if item["hotelId"] == 42 and item["finAct"]]),
+        AsyncMock(return_value=[item for item in packages if item["hotelId"] == 42 and not item["finAct"]]),
     )
 
     result = await Upselling_agent_tools.offer_hotel_packages(
@@ -68,7 +68,7 @@ async def test_select_hotel_package_requires_live_pms_package(monkeypatch):
         AsyncMock(return_value=[{
             "packageID": 11,
             "hotelId": 42,
-            "finAct": True,
+            "finAct": False,
             "packageCode": "BREAKFAST",
             "price": 25,
             "currencyCode": "USD",
