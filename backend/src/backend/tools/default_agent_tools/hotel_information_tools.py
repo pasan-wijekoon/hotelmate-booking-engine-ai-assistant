@@ -3,6 +3,7 @@ Hotel Information tools bound to SessionContext.
 Uses the Hybrid Retriever to ground answers in approved hotel knowledge.
 """
 
+import logging
 from typing import Any
 
 from backend.rag.retriever import search_hotel_information
@@ -12,6 +13,8 @@ from backend.tools.default_agent_tools.common import (
     error_envelope,
     success_envelope,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
@@ -23,20 +26,27 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
         query: str,
         language: str | None = None,
     ) -> dict[str, Any]:
-        """Search approved hotel documents for policies, facilities, and amenities."""
-        if not query or not query.strip():
+        """Search approved hotel documents """
+        clean_query = query.strip() if query else ""
+        if not clean_query:
             return error_envelope("invalid_query", "Query cannot be empty.")
 
-        search_lang = language or default_lang
+        search_lang = (language.strip() if language and language.strip() else default_lang)
         try:
             hits = await search_hotel_information(
                 hotel_id=hotel_id,
-                query=query.strip(),
+                query=clean_query,
                 language=search_lang,
                 limit=4,
             )
-        except Exception as exc:
-            return error_envelope("retrieval_failed", str(exc), kind="transient", retryable=True)
+        except Exception:
+            logger.exception("Hotel information retrieval failed")
+            return error_envelope(
+                "retrieval_failed",
+                "Hotel information could not be retrieved. Please try again later.",
+                kind="transient",
+                retryable=True,
+            )
 
         if not hits:
             return success_envelope(data={
@@ -48,10 +58,21 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
                 "snippets": [],
             })
 
+        # Ensure snippets have normalized structure
+        normalized_snippets = []
+        for hit in hits:
+            normalized_snippets.append({
+                "text": hit.get("text", ""),
+                "source_id": hit.get("source_id") or hit.get("id"),
+                "language": hit.get("language", search_lang),
+                "score": hit.get("score"),
+                "title": hit.get("title"),
+            })
+
         return success_envelope(data={
             "found": True,
-            "count": len(hits),
-            "snippets": hits,
+            "count": len(normalized_snippets),
+            "snippets": normalized_snippets,
         })
 
     return [
