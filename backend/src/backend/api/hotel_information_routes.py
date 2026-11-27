@@ -144,7 +144,7 @@ async def update_hotel_information_source_status(
             "status": payload.status,
             "updated_at": datetime.now(timezone.utc),
             **({"indexing.status": "not_indexed"} if payload.status == "draft" else {}),
-        }}).find_one(UpdateResponse.NEW_DOCUMENT)
+        }}, response_type=UpdateResponse.NEW_DOCUMENT)
     if document is None:
         if payload.status == "draft":
             document = await collection.find_one({"_id": ObjectId(source_id), "hotel_id": hotel_id})
@@ -182,14 +182,21 @@ async def index_hotel_information_source(
     document = await collection.find_one(query)
     if document is None:
         raise HTTPException(status_code=404, detail="Hotel information source not found.")
+    logger.info(
+        "Index request for source %s: status=%s indexing.status=%s deleting=%s",
+        source_id, document.status, document.indexing.status, getattr(document, "deleting", None),
+    )
     if document.indexing.status == "indexing":
+        logger.warning("Index 409 for source %s: already marked as indexing (stale flag if no job is running).", source_id)
         raise HTTPException(status_code=409, detail="This source is already being indexed.")
     if document.status != "approved":
+        logger.warning("Index 409 for source %s: status is %r, not 'approved'.", source_id, document.status)
         raise HTTPException(status_code=409, detail="Only approved sources can be indexed.")
 
     document_data = document_dict(document)
     file_path = _resolve_source_file(document_data.get("file") or {})
     if not file_path.is_file():
+        logger.warning("Index 409 for source %s: stored file not found at %s.", source_id, file_path)
         await document.update({"$set": {
                 "indexing.status": "failed",
                 "indexing.error": "The stored source file is missing. Re-upload it before indexing.",
@@ -201,8 +208,9 @@ async def index_hotel_information_source(
         )
 
     now = datetime.now(timezone.utc)
-    claim = await collection.find_one({**query, "status": "approved", "indexing.status": {"$ne": "indexing"}, "deleting": {"$ne": True}}).update({"$set": {"indexing.status": "indexing", "indexing.error": None, "updated_at": now}}).find_one(UpdateResponse.NEW_DOCUMENT)
+    claim = await collection.find_one({**query, "status": "approved", "indexing.status": {"$ne": "indexing"}, "deleting": {"$ne": True}}).update({"$set": {"indexing.status": "indexing", "indexing.error": None, "updated_at": now}}, response_type=UpdateResponse.NEW_DOCUMENT)
     if claim is None:
+        logger.warning("Index 409 for source %s: claim failed (deleting flag set or concurrent update).", source_id)
         raise HTTPException(status_code=409, detail="This source is no longer available for indexing.")
 
     try:
@@ -269,7 +277,7 @@ async def delete_hotel_information_source(
 
     file_path = _resolve_source_file(document_dict(document).get("file") or {})
 
-    claim = await collection.find_one({**query, "indexing.status": {"$ne": "indexing"}, "deleting": {"$ne": True}}).update({"$set": {"deleting": True, "updated_at": datetime.now(timezone.utc)}}).find_one(UpdateResponse.NEW_DOCUMENT)
+    claim = await collection.find_one({**query, "indexing.status": {"$ne": "indexing"}, "deleting": {"$ne": True}}).update({"$set": {"deleting": True, "updated_at": datetime.now(timezone.utc)}}, response_type=UpdateResponse.NEW_DOCUMENT)
     if not claim:
         raise HTTPException(status_code=409, detail="This source is currently being indexed or deleted.")
     try:
