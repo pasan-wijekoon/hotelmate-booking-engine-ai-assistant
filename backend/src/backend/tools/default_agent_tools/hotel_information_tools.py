@@ -1,6 +1,6 @@
 """
 Hotel Information tools bound to SessionContext.
-Uses the Hybrid Retriever to ground answers in hotel knowledge.
+Uses the Hybrid Retriever to ground answers in approved hotel knowledge.
 """
 
 from typing import Any
@@ -23,7 +23,7 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
         query: str,
         language: str | None = None,
     ) -> dict[str, Any]:
-        """Search verified hotel documents for policies, facilities, and amenities."""
+        """Search approved hotel documents for policies, facilities, and amenities."""
         if not query or not query.strip():
             return error_envelope("invalid_query", "Query cannot be empty.")
 
@@ -36,12 +36,15 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
                 limit=4,
             )
         except Exception as exc:
-            return error_envelope("retrieval_failed", str(exc))
+            return error_envelope("retrieval_failed", str(exc), kind="transient", retryable=True)
 
         if not hits:
             return success_envelope(data={
                 "found": False,
-                "message": "No matching verified hotel information found. Please contact the front desk.",
+                "message": (
+                    "No matching verified hotel information found. "
+                    "Please contact the front desk for assistance."
+                ),
                 "snippets": [],
             })
 
@@ -55,9 +58,10 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
         ToolDefinition(
             name="search_hotel_information",
             description=(
-                "Searches approved hotel documents for check-in/out times, pool/spa rules, policies, location, and facilities. "
+                "Searches approved hotel documents for check-in/out times, pool/spa rules, "
+                "policies, location, dining, and facilities. "
                 "Inputs: query (str), language (optional str). "
-                "Output: verified snippets and source details."
+                "Output: verified snippets with source details, or a 'not found' result."
             ),
             fn=search_information,
         ),
