@@ -95,7 +95,7 @@ def save_chat_transcript(
 
     return TranscriptResponse(
         transcript_id=transcript_id,
-        download_url=f"{PUBLIC_SERVER_URL}/api/transcript/{transcript_id}?download=true",
-        view_url=f"{PUBLIC_SERVER_URL}/api/transcript/{transcript_id}",
+        download_url=f"{PUBLIC_SERVER_URL}/transcripts/{transcript_id}?download=true",
+        view_url=f"{PUBLIC_SERVER_URL}/transcripts/{transcript_id}",
         created_at=created_at_str
     )

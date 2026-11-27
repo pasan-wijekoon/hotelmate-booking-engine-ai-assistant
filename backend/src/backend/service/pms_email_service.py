@@ -1,6 +1,7 @@
 import logging
+from html import escape
 import httpx
-from typing import Dict, Any, Optional
+from typing import Dict, Any
 
 from backend.config import PMS_API_BASE_URL, PMS_ACCESS_TOKEN
 
@@ -16,11 +17,30 @@ async def send_pms_email(
 ) -> Dict[str, Any]:
     """
     Sends an email to the guest using the PMS API endpoint POST /api/email/send.
-    If no PMS_ACCESS_TOKEN is configured (local dev/mock mode), simulates successful transmission.
+    Delivery is never simulated: missing PMS configuration is reported as failure.
     """
+    if not PMS_API_BASE_URL:
+        return {
+            "success": False,
+            "error": "HotelMate_PMS_BASE_URL is not configured; transcript email was not sent.",
+            "attachment_url": attachment_url,
+        }
+    if not PMS_ACCESS_TOKEN:
+        return {
+            "success": False,
+            "error": "HotelMate_PMS_ACCESS_TOKEN is not configured; transcript email was not sent.",
+            "attachment_url": attachment_url,
+        }
+
     endpoint = f"{PMS_API_BASE_URL}/api/email/send"
 
     filename = f"{hotel_name}-chat-transcript.txt" if hotel_name else "chat-transcript.txt"
+    escaped_body = escape(body).replace("\n", "<br>")
+    escaped_attachment_url = escape(attachment_url, quote=True)
+    html_body = (
+        f"<p>{escaped_body}</p>"
+        f'<p><a href="{escaped_attachment_url}">View or download chat transcript</a></p>'
+    )
     payload = {
         "toEmail": to_email,
         "ToEmail": to_email,
@@ -30,8 +50,8 @@ async def send_pms_email(
         "Subject": subject,
         "body": body,
         "Body": body,
-        "html": f"<p>{body}</p><p><a href='{attachment_url}'>View or Download Chat Transcript</a></p>",
-        "HtmlBody": f"<p>{body}</p><p><a href='{attachment_url}'>View or Download Chat Transcript</a></p>",
+        "html": html_body,
+        "HtmlBody": html_body,
         "attachment_url": attachment_url,
         "attachments": [
             {
@@ -48,19 +68,6 @@ async def send_pms_email(
 
     if PMS_ACCESS_TOKEN:
         headers["Authorization"] = f"Bearer {PMS_ACCESS_TOKEN}"
-    else:
-        logger.warning(
-            "PMS_ACCESS_TOKEN not set. Running in simulation/mock mode for /api/email/send."
-        )
-        # Simulate successful dispatch if no token configured
-        return {
-            "success": True,
-            "mode": "simulated",
-            "message": f"Simulated email sent to {to_email}",
-            "attachment_url": attachment_url,
-            "endpoint": endpoint
-        }
-
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             response = await client.post(endpoint, json=payload, headers=headers)
@@ -68,8 +75,16 @@ async def send_pms_email(
             if response.status_code >= 200 and response.status_code < 300:
                 try:
                     data = response.json()
-                except Exception:
+                except ValueError:
                     data = {"raw": response.text}
+                if isinstance(data, dict) and data.get("success") is False:
+                    return {
+                        "success": False,
+                        "status_code": response.status_code,
+                        "error": data.get("error") or data.get("message") or "PMS reported email delivery failure.",
+                        "data": data,
+                        "attachment_url": attachment_url,
+                    }
                 return {
                     "success": True,
                     "status_code": response.status_code,

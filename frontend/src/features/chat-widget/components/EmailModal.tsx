@@ -48,6 +48,9 @@ export const EmailModal: React.FC<EmailModalProps> = ({
         hotelId
       );
       setViewUrl(response.view_url || null);
+      if (!response.success || !response.email_result?.success) {
+        throw new Error('The email service did not confirm delivery. Please try again.');
+      }
       setIsDone(true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "We couldn't send the transcript. Please try again.";
@@ -81,10 +84,10 @@ export const EmailModal: React.FC<EmailModalProps> = ({
         onSubmit={handleSubmit}
         noValidate
       >
-        <h2 id="hmMT">{isDone ? 'Transcript sent' : 'Email this chat'}</h2>
+        <h2 id="hmMT">{isDone ? 'Transcript email accepted' : 'Email this chat'}</h2>
         <p id="hmMP">
           {isDone
-            ? `We sent this conversation to ${email}. Check your inbox or spam folder.`
+            ? `The email service accepted the transcript for ${email}. Check your inbox or spam folder.`
             : "We'll send this conversation to the address below with a link to view or download the transcript."}
         </p>
 

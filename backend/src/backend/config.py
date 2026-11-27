@@ -12,8 +12,9 @@ PORT: int = int(os.getenv("PORT", "8000"))
 PMS_API_BASE_URL: str = (os.getenv("HotelMate_PMS_BASE_URL") or "").rstrip("/")
 PMS_ACCESS_TOKEN: str = (os.getenv("HotelMate_PMS_ACCESS_TOKEN") or "").strip()
 
-# Base public URL used for transcript attachments
-PUBLIC_SERVER_URL: str = os.getenv("PUBLIC_SERVER_URL", f"http://{HOST}:{PORT}").rstrip("/")
+# Public backend origin used in transcript links. Keep independent of the
+# local bind settings so emailed links use the guest-facing address.
+PUBLIC_SERVER_URL: str = os.getenv("PUBLIC_SERVER_URL", "http://localhost:5000").strip().rstrip("/")
 
 raw_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173")
 ALLOWED_ORIGINS: list[str] = [origin.strip() for origin in raw_origins.split(",") if origin.strip()]

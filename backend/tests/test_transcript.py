@@ -1,6 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
 from backend.main import app
+from backend.api import transcript_routes
+from backend.service import transcript_service
 from backend.config import HOTEL_NAME
 from backend.config import DATA_DIR
 from backend.service.transcript_service import (
@@ -36,7 +38,7 @@ def test_saved_transcript_structure():
     )
 
     # Verify viewing txt directly in browser
-    view_resp = client.get(f"/api/transcript/{saved.transcript_id}")
+    view_resp = client.get(f"/transcripts/{saved.transcript_id}")
     assert view_resp.status_code == 200
     assert "text/plain" in view_resp.headers.get("content-type", "")
     hotel_name = HOTEL_NAME or "Sunset Resort"
@@ -47,7 +49,7 @@ def test_saved_transcript_structure():
     assert f"Thank you for contacting {hotel_name}." in view_resp.text
 
     # Verify download text attachment
-    down_resp = client.get(f"/api/transcript/{saved.transcript_id}?download=true")
+    down_resp = client.get(f"/transcripts/{saved.transcript_id}?download=true")
     assert down_resp.status_code == 200
     assert f"{hotel_name} - Chat Transcript" in down_resp.text
 
@@ -66,11 +68,11 @@ def test_hotel_transcript_is_saved_and_served_from_hotel_folder():
     )
 
     assert (DATA_DIR / str(hotel_id) / f"{saved.transcript_id}.txt").exists()
-    response = client.get(f"/api/transcript/{saved.transcript_id}")
+    response = client.get(f"/transcripts/{saved.transcript_id}")
     assert response.status_code == 200
     assert "Hotel scoped transcript" in response.text
 
-def test_email_transcript_endpoint():
+def test_email_transcript_endpoint(monkeypatch):
     # Use a Luhn-valid Visa test card: 4532015112830366
     transcript_text = (
         "========================================\n"
@@ -97,6 +99,15 @@ def test_email_transcript_endpoint():
         "hotel_id": 78232,
         "transcript_text": transcript_text
     }
+    async def fake_send_pms_email(**kwargs):
+        return {
+            "success": True,
+            "status_code": 202,
+            "attachment_url": kwargs["attachment_url"],
+        }
+
+    monkeypatch.setattr(transcript_routes, "send_pms_email", fake_send_pms_email)
+    monkeypatch.setattr(transcript_service, "PUBLIC_SERVER_URL", "https://chat.example.test")
     response = client.post("/api/chat/email-transcript", json=payload)
     assert response.status_code == 200
     data = response.json()
@@ -104,11 +115,29 @@ def test_email_transcript_endpoint():
     assert "transcript_id" in data
     assert "email_result" in data
     assert data["email_result"]["success"] is True
+    assert data["view_url"].startswith("https://chat.example.test/transcripts/")
     assert data["email_result"]["attachment_url"] == data["download_url"]
-    saved = client.get(f"/api/transcript/{data['transcript_id']}")
+    saved = client.get(f"/transcripts/{data['transcript_id']}")
     assert saved.status_code == 200
     assert "4532" not in saved.text  # Luhn-valid card number masked
     assert "CVV: ***" in saved.text
     assert "[2024-11-10 15:40:00] Guest:" in saved.text
     assert "Sunset Resort - Chat Transcript" in saved.text
     assert (DATA_DIR / "78232" / f"{data['transcript_id']}.txt").exists()
+
+
+def test_email_transcript_rejects_delivery_failure(monkeypatch):
+    async def failed_send(**kwargs):
+        return {"success": False, "error": "PMS unavailable"}
+
+    monkeypatch.setattr(
+        transcript_routes,
+        "send_pms_email",
+        failed_send,
+    )
+    response = client.post(
+        "/api/chat/email-transcript",
+        json={"email": "guest@example.com", "messages": [{"role": "user", "text": "Hi"}]},
+    )
+    assert response.status_code == 502
+    assert "PMS unavailable" in response.json()["detail"]
