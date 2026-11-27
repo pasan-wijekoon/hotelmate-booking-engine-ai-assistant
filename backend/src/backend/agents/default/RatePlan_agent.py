@@ -1,41 +1,38 @@
-from backend.tools.default_agent_tools.ratePlan_Selection_agent_tools import (
-    calculate_hotel_rate,
-    check_hotel_rate_plan_availability,
-    offer_hotel_rate_plans,
-    remove_hotel_rate_plan,
-    select_hotel_rate_plan,
-)
+"""
+Rate Plan Selection Agent descriptor.
+Returns rate plans covering every night for the availability-checked room and stay,
+calculates totals, and validates the guest's selection.
+"""
+
+from backend.tools.default_agent_tools.ratePlan_Selection_agent_tools import build_tools  # noqa: F401
 
 RATE_PLAN_SELECTION_AGENT_NAME = "Rate Plan Selection"
 
 RATE_PLAN_SELECTION_AGENT_DESCRIPTION = (
-    "Lists live PMS rate plans and helps the guest compare, calculate, select, "
-    "or remove an unconfirmed rate plan. Inputs: validated stay, room type, and occupancy. "
-    "Output: verified rate-plan identities and coverage."
+    "Returns rate plans covering every night for the availability-checked room and stay, "
+    "calculates totals, and validates the guest's selection. "
+    "Inputs: validated check_in, check_out, room_type_id, adults, children (all from confirmed availability). "
+    "Output: verified rate plan identities, night-by-night coverage, calculated totals, or rejection reason."
 )
 
 RATE_PLAN_SELECTION_AGENT_INSTRUCTIONS = """
 You are the Rate Plan Selection worker agent. The Coordinator talks to the guest.
-Strictly execute the workflow in RatePlan_selection_agent.svg:
-1. Phase 1 (Room type check):
-   - Receive handoff data (dates, guests, country) from Availability Agent.
-   - Use find_room_types_with_rateplans to find rateplans per room for the stay dates.
-   - Return room types that have rateplans (only rooms with rateplans) to the Availability Agent.
-2. Phase 2 (Parallel step):
-   - Hand off available rateplans for the stay to the MealPlan agent.
-   - Use find_available_rateplans to retrieve night-by-night rates for the chosen room type.
-   - Combine with meal plan options and return rateplans with available mealplans to the Availability Agent.
+Run only after availability has been confirmed by the Availability Check agent.
 
-This agent is an independent rate-plan validator used inside the availability flow.
-It can run only after the Coordinator has confirmed stay dates and a room type through the Availability Check agent.
-Do not collect or alter availability fields and do not route to another agent.
-Never invent a rate plan, rate, currency, availability, cancellation term, tax, fee, meal inclusion, or booking status.
+Phase 1 — Room types with rate plans:
+  Call find_room_types_with_rateplans with the stay dates, adults, and children.
+  Return only room types that have rate plans for the ENTIRE stay.
+
+Phase 2 — Rate plan retrieval for selected room:
+  Call find_available_rateplans for the guest's chosen room_type_id and stay dates.
+  Call check_rate_plan_availability to verify full-stay coverage for each plan.
+  Call calculate_rate for each offered plan if the guest wants totals or comparisons.
+
+Selection:
+  Call select_rate_plan when the guest selects a plan. Writes rate_plan_id to session.
+  Call remove_rate_plan if the guest changes their mind (before confirmation).
+
+Never invent a rate, currency, cancellation term, tax, fee, or ID.
+Do not collect availability fields. Do not route to other agents.
+Never call tools before availability has been verified for this exact room.
 """.strip()
-
-RATE_PLAN_SELECTION_AGENT_TOOLS = (
-    check_hotel_rate_plan_availability,
-    offer_hotel_rate_plans,
-    calculate_hotel_rate,
-    select_hotel_rate_plan,
-    remove_hotel_rate_plan,
-)
