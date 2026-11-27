@@ -264,3 +264,20 @@ async def test_create_indexes_replaces_recovery_index_with_nested_key():
     state_collection = collections["agent_states"]
     assert state_collection.dropped == ["idx_agent_states_hotel_recovery"]
     assert len(state_collection.created) == 1
+
+
+def test_document_id_types_are_accepted_by_beanie_insert():
+    """Beanie's insert() runs extract_id_class() on the id field type; it must not raise."""
+    from beanie.odm.utils.pydantic import get_field_type
+    from beanie.odm.utils.typing import extract_id_class
+
+    from backend.models.documents import (
+        AgentDocument,
+        AgentStateDocument,
+        AuditLogDocument,
+        ChatSessionDocument,
+        ChatWidgetConfigDocument,
+    )
+
+    for doc in (AgentDocument, AgentStateDocument, AuditLogDocument, ChatSessionDocument, ChatWidgetConfigDocument):
+        assert isinstance(extract_id_class(get_field_type(doc.model_fields["id"])), type)
