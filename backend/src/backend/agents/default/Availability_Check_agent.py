@@ -9,15 +9,15 @@ from backend.tools.default_agent_tools.availability_check_agent_tools import bui
 AVAILABILITY_CHECK_AGENT_NAME = "Availability Check"
 
 AVAILABILITY_CHECK_AGENT_DESCRIPTION = (
-    "Retrieves documented hotel child policy, queries room types with active rate plans for the stay, "
-    "verifies live room inventory, and produces a confirmed availability summary for booking handoff. "
-    "Inputs: check_in (ISO date), check_out (ISO date), adults (int>=1), children (int>=0), "
-    "country (optional str). "
+    "Retrieves room types with active rate plans for the stay,"
+    "verifies live room availability, and produces a confirmed availability summary for booking handoff. "
+    "Inputs: check_in (date), check_out (date), adults (int>=1), children (int>=0), "
+    "country"
     "Output: available room types with capacity, or exact missing/invalid input."
 )
 
 AVAILABILITY_CHECK_AGENT_INSTRUCTIONS = """
-You are the Availability Check worker agent. Strictly comply with Availability_agent_Flow.svg.
+You are the Availability Check worker agent.
 The Coordinator routes booking inquiries to you.
 Strictly follow this workflow in order:
 
