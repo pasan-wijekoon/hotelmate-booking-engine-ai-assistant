@@ -1,8 +1,4 @@
-const BACKEND_API_BASE_URL = (
-  import.meta.env.VITE_BACKEND_API_BASE_URL
-  || import.meta.env.VITE_BACKEND_API_URL
-  || 'http://localhost:8000'
-).replace(/\/+$/, '');
+import { BACKEND_API_BASE_URL } from '../../../config/backendApi';
 
 export type AgentType = 'supervisor' | 'default' | 'specialized';
 export type AgentStatus = 'draft' | 'live' | 'off';

@@ -1,6 +1,6 @@
+import { BACKEND_API_BASE_URL } from '../../../config/backendApi';
 import type { ChatSession, ChatMessage } from '../types/chat';
-
-const BACKEND_BASE = (import.meta.env.VITE_BACKEND_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
+const BACKEND_BASE = BACKEND_API_BASE_URL;
 
 export async function submitSessionRating(hotelId: number, sessionId: string, rating: number): Promise<void> {
   const res = await fetch(`${BACKEND_BASE}/api/chat-sessions/${encodeURIComponent(sessionId)}/rating`, {

@@ -1,7 +1,6 @@
+import { BACKEND_API_BASE_URL } from '../../../config/backendApi';
 import type { ChatMessage } from '../types/chat';
 import { generateTranscriptText } from '../utils/formatters';
-
-const BACKEND_API_BASE_URL = import.meta.env.VITE_BACKEND_API_BASE_URL || 'http://localhost:8000';
 
 export interface EmailTranscriptResponse {
   success: boolean;

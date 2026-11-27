@@ -1,12 +1,10 @@
+import { BACKEND_API_BASE_URL } from '../../../config/backendApi';
+
 /**
  * Service to connect frontend chat widget with the backend SSE stream /api/chat/stream
  */
 
-const API_BASE_URL = (
-  import.meta.env.VITE_BACKEND_API_BASE_URL
-  || import.meta.env.VITE_BACKEND_API_URL
-  || 'http://localhost:5000'
-).replace(/\/+$/, '');
+const API_BASE_URL = BACKEND_API_BASE_URL;
 const STREAM_IDLE_TIMEOUT_MS = 30_000;
 const STREAM_TOTAL_TIMEOUT_MS = 90_000;
 

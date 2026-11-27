@@ -1,10 +1,5 @@
+import { BACKEND_API_BASE_URL } from '../../../config/backendApi';
 import type { ControlPanelTokens } from '../utils/session';
-
-const BACKEND_API_BASE_URL = (
-  import.meta.env.VITE_BACKEND_API_BASE_URL
-  || import.meta.env.VITE_BACKEND_API_URL
-  || 'http://localhost:8000'
-).replace(/\/+$/, '');
 
 export async function loginToControlPanel(userName: string, password: string): Promise<ControlPanelTokens> {
   const response = await fetch(`${BACKEND_API_BASE_URL}/api/control-panel/auth/login`, {

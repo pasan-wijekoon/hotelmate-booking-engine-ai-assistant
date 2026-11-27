@@ -1,3 +1,5 @@
+import { BACKEND_API_BASE_URL } from '../config/backendApi';
+
 export interface WidgetConfig {
   hotel_name: string;
   logo_url: string;
@@ -57,12 +59,6 @@ export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
     'Check-in and check-out times',
   ],
 };
-
-const BACKEND_API_BASE_URL = (
-  import.meta.env.VITE_BACKEND_API_BASE_URL
-  || import.meta.env.VITE_BACKEND_API_URL
-  || 'http://localhost:8000'
-).replace(/\/+$/, '');
 
 function parseWidgetConfig(result: unknown): WidgetConfig {
   if (typeof result !== 'object' || result === null) {
