@@ -55,3 +55,23 @@ def test_package_selection_preserves_other_validated_choices():
         {"success": True, "data": {"selected": {"package_id": 12}}},
         state={"shared": {"selected_package_ids": [8]}},
     ) == ("upselling", {"selected_package_ids": [8, 12]})
+
+
+def test_rooms_with_rates_result_persists_stay_and_party():
+    from backend.agents.coordinator.state_writer import shared_updates_for_tool
+
+    result = {"success": True, "data": {"room_types": [], "count": 0, "check_in": "2099-12-05",
+                                        "check_out": "2099-12-08", "adults": 2, "children": 1}}
+    writer, fields = shared_updates_for_tool("get_available_room_types_with_rates", {}, result, None)
+    assert writer == "availability_check"
+    assert fields["adults"] == 2 and fields["children"] == 1
+    assert fields["check_in"].date().isoformat() == "2099-12-05"
+    assert fields["check_out"].date().isoformat() == "2099-12-08"
+
+
+def test_child_policy_option_a_persists_adjusted_party():
+    from backend.agents.coordinator.state_writer import shared_updates_for_tool
+
+    result = {"success": True, "data": {"child_defined": False, "option_a_adults": 3, "option_a_children": 0}}
+    _, fields = shared_updates_for_tool("check_child_policy", {}, result, None)
+    assert fields == {"adults": 3, "children": 0}

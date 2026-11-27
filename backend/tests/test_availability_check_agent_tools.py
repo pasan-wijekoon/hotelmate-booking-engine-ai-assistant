@@ -1,7 +1,7 @@
 """
 Tests for Availability Check Agent and Tools.
 Verifies compliance with Availability_agent_Flow.svg:
-1. Child policy check via IBE API (with Option A fallback: adding child as adult).
+1. Child policy retrieval from approved hotel documents without changing occupancy.
 2. Room types with rateplans for stay dates.
 3. Parallel rateplan and mealplan resolution.
 4. Selection summary and booking handoff confirmation.
@@ -14,16 +14,11 @@ from backend.agents.default import Availability_Check_agent
 from backend.tools.default_agent_tools import availability_check_agent_tools
 from backend.tools.default_agent_tools.common import SessionContext
 from backend.service.pms_client import PmsTimeout
+from unittest.mock import AsyncMock
 
 
 class FakePms:
-    def __init__(self, policy=None, room_types=None, rates=None, meal_plans=None, allocations=None):
-        self.policy = policy or {
-            "childFriendly": True,
-            "childAgeMin": 0,
-            "childAgeMax": 12,
-            "ibE_ChildPolicy": "Children aged 0-12 stay free.",
-        }
+    def __init__(self, room_types=None, rates=None, meal_plans=None, allocations=None):
         self.room_types = room_types or [
             {
                 "hotelRoomTypeID": 7,
@@ -32,7 +27,7 @@ class FakePms:
                 "noOfRooms": 5,
                 "adultSpace": 2,
                 "childSpace": 1,
-                "finAct": True,
+                "finAct": False,
             },
             {
                 "hotelRoomTypeID": 8,
@@ -40,7 +35,7 @@ class FakePms:
                 "roomType": "Single Standard",
                 "adultSpace": 1,
                 "childSpace": 0,
-                "finAct": True,
+                "finAct": False,
                 "noOfRooms": 2,
             },
         ]
@@ -63,9 +58,6 @@ class FakePms:
             }
         ]
         self.allocations = allocations or [{"id": 1, "hotelId": 42, "breakfast": True}]
-
-    async def get_ibe_policies(self, hotel_id: int):
-        return self.policy
 
     async def get_hotel_room_types(self, hotel_id: int):
         return self.room_types
@@ -102,31 +94,37 @@ def test_availability_agent_descriptor():
 
 @pytest.mark.asyncio
 async def test_check_child_policy_valid(session_ctx):
+    from backend.tools.default_agent_tools import availability_check_agent_tools as availability_tools
+    mock_search = AsyncMock(return_value=[{"text": "Children aged 0-12 are welcome.", "source_id": "src_1"}])
+    availability_tools.search_hotel_information = mock_search
     tools = availability_check_agent_tools.build_tools(session_ctx)
     child_tool = next(t for t in tools if t.name == "check_child_policy")
 
     # Children aged 5 is within 0-12
     result = await child_tool.fn(adults=2, children=1, child_ages=[5])
     assert result["success"] is True
-    assert result["data"]["child_defined"] is True
+    assert result["data"]["policy_found"] is True
     assert result["data"]["adults"] == 2
     assert result["data"]["children"] == 1
+    assert "state_writes" not in result
+    mock_search.assert_awaited_once()
 
 
 @pytest.mark.asyncio
-async def test_check_child_policy_option_a_fallback():
-    # Hotel does not allow children (not child friendly)
-    pms = FakePms(policy={"childFriendly": False, "ibE_ChildPolicy": "Adults only resort."})
-    ctx = SessionContext(hotel_id=42, session_id="test-option-a", pms=pms)
+async def test_check_child_policy_missing_documents_does_not_change_party(monkeypatch):
+    from backend.tools.default_agent_tools import availability_check_agent_tools as availability_tools
+    monkeypatch.setattr(availability_tools, "search_hotel_information", AsyncMock(return_value=[]))
+    pms = FakePms()
+    ctx = SessionContext(hotel_id=42, session_id="test-policy-missing", pms=pms)
     tools = availability_check_agent_tools.build_tools(ctx)
     child_tool = next(t for t in tools if t.name == "check_child_policy")
 
     result = await child_tool.fn(adults=2, children=1)
     assert result["success"] is True
-    assert result["data"]["child_defined"] is False
-    assert result["data"]["option_a_adults"] == 3
-    assert result["data"]["option_a_children"] == 0
-    assert "Option A" in result["data"]["resolution_prompt"]
+    assert result["data"]["policy_found"] is False
+    assert result["data"]["adults"] == 2
+    assert result["data"]["children"] == 1
+    assert "state_writes" not in result
 
 
 @pytest.mark.asyncio
@@ -272,3 +270,75 @@ async def test_availability_timeout_is_retryable():
     assert result["success"] is False
     assert result["error"]["kind"] == "transient"
     assert result["error"]["retryable"] is True
+
+
+@pytest.mark.asyncio
+async def test_check_child_policy_uses_rag_even_if_ibe_policy_present(monkeypatch):
+    from backend.tools.default_agent_tools import availability_check_agent_tools as availability_tools
+    monkeypatch.setattr(availability_tools, "search_hotel_information", AsyncMock(return_value=[{"text": "Children welcome."}]))
+    pms = FakePms()
+    ctx = SessionContext(hotel_id=42, session_id="test-no-policy", pms=pms)
+    tools = availability_check_agent_tools.build_tools(ctx)
+    child_tool = next(t for t in tools if t.name == "check_child_policy")
+
+    result = await child_tool.fn(adults=2, children=1, child_ages=[5])
+    assert result["success"] is True
+    assert result["data"]["policy_found"] is True
+    assert result["data"]["adults"] == 2
+    assert result["data"]["children"] == 1
+
+
+@pytest.mark.asyncio
+async def test_room_types_with_rates_reports_reason_when_party_does_not_fit():
+    pms = FakePms()
+    pms.room_types = [
+        {"hotelRoomTypeID": 7, "roomType": "Double", "adultSpace": 2, "childSpace": 0, "noOfRooms": 5, "finAct": False},
+    ]
+
+    async def rateplans(hotel_id, start_date, end_date, **kwargs):
+        return [{"roomTypeID": 7}]
+
+    pms.get_hotel_rateplans_availability = rateplans
+    ctx = SessionContext(hotel_id=42, session_id="test-no-fit", pms=pms)
+    tool = next(t for t in availability_check_agent_tools.build_tools(ctx) if t.name == "get_available_room_types_with_rates")
+
+    result = await tool.fn(check_in="2099-12-05", check_out="2099-12-08", adults=2, children=1)
+    assert result["success"] is True
+    assert result["data"]["count"] == 0
+    assert result["data"]["reason"] == "no_room_type_fits_party"
+    assert result["data"]["rejected_room_types"][0]["name"] == "Double"
+
+
+@pytest.mark.asyncio
+async def test_room_types_with_rates_reports_reason_when_no_rate_plan():
+    pms = FakePms()
+    pms.room_types = [
+        {"hotelRoomTypeID": 7, "roomType": "Double", "adultSpace": 2, "childSpace": 1, "noOfRooms": 5, "finAct": False},
+    ]
+
+    async def rateplans(hotel_id, start_date, end_date, **kwargs):
+        return [{"roomTypeID": 99}]
+
+    pms.get_hotel_rateplans_availability = rateplans
+    ctx = SessionContext(hotel_id=42, session_id="test-no-rate", pms=pms)
+    tool = next(t for t in availability_check_agent_tools.build_tools(ctx) if t.name == "get_available_room_types_with_rates")
+
+    result = await tool.fn(check_in="2099-12-05", check_out="2099-12-08", adults=2, children=1)
+    assert result["data"]["count"] == 0
+    assert result["data"]["reason"] == "no_rate_plan_for_dates"
+
+
+@pytest.mark.asyncio
+async def test_finact_true_means_deactivated_room_type():
+    # HotelMate FinAct=true marks a record as deactivated; false/null means active.
+    pms = FakePms()
+    pms.room_types = [
+        {"hotelRoomTypeID": 1, "roomType": "Active", "adultSpace": 3, "childSpace": 1, "finAct": False},
+        {"hotelRoomTypeID": 2, "roomType": "Unflagged", "adultSpace": 3, "childSpace": 1},
+        {"hotelRoomTypeID": 3, "roomType": "Deactivated", "adultSpace": 3, "childSpace": 1, "finAct": True},
+    ]
+    ctx = SessionContext(hotel_id=42, session_id="test-finact", pms=pms)
+    tool = next(t for t in availability_check_agent_tools.build_tools(ctx) if t.name == "list_available_room_types")
+
+    result = await tool.fn(adults=2, children=1)
+    assert [r["name"] for r in result["data"]["room_types"]] == ["Active", "Unflagged"]

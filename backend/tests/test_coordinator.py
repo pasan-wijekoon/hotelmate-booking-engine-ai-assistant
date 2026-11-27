@@ -24,7 +24,7 @@ class HealthyFakePms:
                 "roomType": "Deluxe",
                 "adultSpace": 2,
                 "childSpace": 1,
-                "finAct": True,
+                "finAct": False,
                 "noOfRooms": 4,
             }]
         return []
