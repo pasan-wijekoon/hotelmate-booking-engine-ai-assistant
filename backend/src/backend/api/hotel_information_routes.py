@@ -44,7 +44,6 @@ class HotelInformationSource(BaseModel):
 class SourceStatusUpdate(BaseModel):
     status: SourceStatus
 
-
 def _get_collection():
     if db_manager.db is None:
         raise HTTPException(status_code=503, detail="Database connection is not available.")
@@ -55,6 +54,7 @@ async def _require_hotel_access(hotel_id: int, authorization: str | None) -> Non
     hotels = await fetch_logged_user_hotels(authorization)
     if not any(hotel.get("hotelID") == hotel_id for hotel in hotels):
         raise HTTPException(status_code=403, detail="You do not have access to this hotel.")
+
 
 
 def _safe_file_name(file_name: str | None) -> str:
@@ -255,6 +255,102 @@ async def index_hotel_information_source(
     if indexed_document is None:
         raise HTTPException(status_code=404, detail="Hotel information source not found.")
     return _serialize_source(document_dict(indexed_document))
+
+
+@router.put("/{hotel_id}/sources/{source_id}/file", response_model=HotelInformationSource)
+async def reupload_hotel_information_source(
+    hotel_id: Annotated[int, ApiPath(gt=0)],
+    source_id: str,
+    file: Annotated[UploadFile, File()],
+    authorization: str | None = Header(default=None),
+) -> HotelInformationSource:
+    """Replace a source's stored file and mark it for reindexing."""
+    await _require_hotel_access(hotel_id, authorization)
+    if not ObjectId.is_valid(source_id):
+        raise HTTPException(status_code=404, detail="Hotel information source not found.")
+
+    collection = _get_collection()
+    query = {"_id": ObjectId(source_id), "hotel_id": hotel_id}
+    document = await collection.find_one(query)
+    if document is None:
+        raise HTTPException(status_code=404, detail="Hotel information source not found.")
+    if document.indexing.status == "indexing" or getattr(document, "deleting", False):
+        raise HTTPException(status_code=409, detail="This source is currently being indexed or deleted.")
+
+    original_name = _safe_file_name(file.filename)
+    extension = Path(original_name).suffix.lower()
+    if extension not in ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=415,
+            detail="Unsupported file type. Upload PDF, DOCX, TXT, CSV, or Markdown files.",
+        )
+
+    content = await file.read(MAX_FILE_SIZE_BYTES + 1)
+    if len(content) > MAX_FILE_SIZE_BYTES:
+        raise HTTPException(status_code=413, detail="Files must be 10 MB or smaller.")
+    if not content:
+        raise HTTPException(status_code=400, detail="Empty files cannot be uploaded.")
+
+    old_file_path = _resolve_source_file(document_dict(document).get("file") or {})
+    uploaded_at = datetime.now(timezone.utc)
+    file_type = "md" if extension == ".markdown" else extension.lstrip(".")
+    # Keep one stable file per source and format so reuploads replace the file
+    # instead of accumulating a new content-addressed file each time.
+    stored_name = f"{source_id}{extension}"
+    hotel_directory = HOTEL_INFORMATION_UPLOAD_DIR / str(hotel_id)
+    new_file_path = hotel_directory / stored_name
+    temporary_file_path = new_file_path.with_name(f".{new_file_path.name}.reupload")
+    relative_file_path = new_file_path.relative_to(HOTEL_INFORMATION_UPLOAD_DIR.resolve()).as_posix()
+
+    try:
+        await asyncio.to_thread(hotel_directory.mkdir, parents=True, exist_ok=True)
+        await asyncio.to_thread(temporary_file_path.write_bytes, content)
+        update_query = {
+            **query,
+            "indexing.status": {"$ne": "indexing"},
+            "deleting": {"$ne": True},
+        }
+        updated_document = await collection.find_one(update_query).update(
+            {
+                "$set": {
+                    "indexing.status": "not_indexed",
+                    "indexing.error": None,
+                    "file": {
+                        "file_name": original_name,
+                        "file_type": file_type,
+                        "size_bytes": len(content),
+                        "sha256": hashlib.sha256(content).hexdigest(),
+                        "file_path": relative_file_path,
+                        "storage_version": 2,
+                        "uploaded_at": uploaded_at,
+                    },
+                    "updated_at": uploaded_at,
+                }
+            },
+            response_type=UpdateResponse.NEW_DOCUMENT,
+        )
+        if updated_document is None:
+            await asyncio.to_thread(temporary_file_path.unlink, missing_ok=True)
+            raise HTTPException(status_code=404, detail="Hotel information source not found.")
+
+        await asyncio.to_thread(temporary_file_path.replace, new_file_path)
+        try:
+            await asyncio.to_thread(delete_source_vectors, hotel_id, source_id)
+        except Exception:
+            logger.exception("Could not remove old vectors after reuploading source %s", source_id)
+            await updated_document.update({"$set": {"indexing.status": "failed"}})
+            raise HTTPException(status_code=500, detail="The file was replaced, but its old index could not be removed.")
+
+        if old_file_path.resolve() != new_file_path.resolve():
+            await asyncio.to_thread(old_file_path.unlink, missing_ok=True)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        await asyncio.to_thread(temporary_file_path.unlink, missing_ok=True)
+        logger.exception("Could not reupload hotel information source %s", source_id)
+        raise HTTPException(status_code=500, detail="Could not replace the source file.") from exc
+
+    return _serialize_source(document_dict(updated_document))
 
 
 @router.delete("/{hotel_id}/sources/{source_id}", status_code=204)
