@@ -38,7 +38,7 @@ export const DEFAULT_CONFIG: ChatConfig = {
     "Cancellation policy",
     "Check-in and check-out times"
   ],
-  storeKey: "hm-chat-v2",
+  storeKey: "hm-chat",
   soundKey: "hm-sound",
   hotelId: Number(import.meta.env.VITE_DEFAULT_HOTEL_ID || 1),
 };

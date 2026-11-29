@@ -24,6 +24,7 @@ export const useChat = ({
   const [streamingMessage, setStreamingMessage] = useState<ChatMessage | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const streamingSessionIdRef = useRef<string | null>(null);
 
   // Sync to localStorage whenever data changes
   useEffect(() => {
@@ -109,6 +110,12 @@ export const useChat = ({
   }, [isBusy, messages, config.greeting, config.hotelId]);
 
   const deleteSession = useCallback((id: string) => {
+    if (streamingSessionIdRef.current === id) {
+      abortControllerRef.current?.abort();
+      streamingSessionIdRef.current = null;
+      setStreamingMessage(null);
+      setIsBusy(false);
+    }
     setData(prev => {
       let filtered = prev.sessions.filter(s => s.id !== id);
       if (!filtered.length) {
@@ -176,6 +183,8 @@ export const useChat = ({
 
       const controller = new AbortController();
       abortControllerRef.current = controller;
+      const sessionId = activeSession?.id || generateId();
+      streamingSessionIdRef.current = sessionId;
 
       let isAborted = false;
       let hasError = false;
@@ -185,7 +194,7 @@ export const useChat = ({
       try {
         await streamChatReply(
           config.hotelId,
-          activeSession?.id || generateId(),
+          sessionId,
           userMsg.text,
           {
             onReplyChunk: (chunk: string) => {
@@ -210,8 +219,16 @@ export const useChat = ({
           errorMessage = err instanceof Error ? err.message : 'Please try again.';
         }
       } finally {
-        abortControllerRef.current = null;
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+          streamingSessionIdRef.current = null;
+        }
       }
+
+      // Deleting the owning session clears its id before the aborted request settles.
+      // In that case do not let this request's finally path overwrite newer UI state.
+      if (streamingSessionIdRef.current !== null && streamingSessionIdRef.current !== sessionId) return;
+      if (controller.signal.aborted && streamingSessionIdRef.current === null) return;
 
       let tag: 'Stopped' | 'Interrupted' | undefined;
       if (hasError) {
