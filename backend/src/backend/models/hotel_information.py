@@ -42,7 +42,7 @@ class HotelInformationFile(MongoBaseModel):
     )
     storage_version: Optional[int] = Field(
         default=None,
-        description="2 = path relative to HOTEL_INFORMATION_UPLOAD_DIR; absent = legacy path",
+        description="Storage layout version; current layout is 2",
     )
 
 
