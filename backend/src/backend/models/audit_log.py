@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from typing import Optional
+from typing import Any
 
 from pydantic import Field
 
@@ -18,6 +19,7 @@ class AuditLog(MongoBaseModel):
     id: Optional[PyObjectId] = Field(default=None, alias="_id")
     hotel_id: int = Field(..., description="Hotel this event belongs to")
     action: str = Field(..., description="Human-readable description of what was done")
+    response_payload: dict[str, Any] | None = None
     actor_ip_address: str = Field(..., description="IP address of the actor")
     actor_email_address: str = Field(
         ...,
@@ -34,5 +36,6 @@ class AuditLogCreate(MongoBaseModel):
 
     hotel_id: int
     action: str
+    response_payload: dict[str, Any] | None = None
     actor_ip_address: str
     actor_email_address: str
