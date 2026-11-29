@@ -198,12 +198,15 @@ One document per audit event.
 | `_id` | ObjectId | Serves as `audit_log_id` |
 | `hotel_id` | Int32 | |
 | `action` | String | What was done |
+| `response_payload` | Object or null | Successful control panel operation response, including widget configuration and hotel information source changes/indexing. Absent on legacy records. |
 | `actor_ip_address` | String | |
 | `actor_email_address` | String | |
 | `created_at` | Date | Added so every event has a time |
 
 **Indexes**
 - `{ hotel_id, created_at: -1 }`
+
+The `response_payload` field is stored as a BSON object; no collection migration is required for existing records.
 
 **Notes**
 - Append-only. The application role has no update or delete rights. Keep records for at least 24 months.
