@@ -13,8 +13,6 @@ class MongoDBManager:
 
 
 db_manager = MongoDBManager()
-
-
 async def connect_to_mongo() -> None:
     """Initialize MongoDB async client connection and verify with ping."""
     logger.info(f"Connecting to MongoDB at {MONGODB_URL} (db: {MONGODB_DB_NAME})...")

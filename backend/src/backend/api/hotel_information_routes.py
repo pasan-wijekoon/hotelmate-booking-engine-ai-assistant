@@ -372,12 +372,16 @@ async def delete_hotel_information_source(
         raise HTTPException(status_code=409, detail="This source is currently being indexed.")
 
     file_path = _resolve_source_file(document_dict(document).get("file") or {})
+    # Vector metadata stores the MongoDB _id as a canonical string. Use the
+    # persisted ID so cleanup matches the exact source even if the URL casing
+    # differs from the stored representation.
+    vector_source_id = str(document.id)
 
     claim = await collection.find_one({**query, "indexing.status": {"$ne": "indexing"}, "deleting": {"$ne": True}}).update({"$set": {"deleting": True, "updated_at": datetime.now(timezone.utc)}}, response_type=UpdateResponse.NEW_DOCUMENT)
     if not claim:
         raise HTTPException(status_code=409, detail="This source is currently being indexed or deleted.")
     try:
-        await asyncio.to_thread(delete_source_vectors, hotel_id, source_id)
+        await asyncio.to_thread(delete_source_vectors, hotel_id, vector_source_id)
         await asyncio.to_thread(file_path.unlink, missing_ok=True)
     except Exception as exc:
         await claim.update({"$set": {"deleting": False, "updated_at": datetime.now(timezone.utc)}})

@@ -156,4 +156,16 @@ def index_source(
 
 
 def delete_source_vectors(hotel_id: int, source_id: str) -> None:
-    _collection().delete(where=_source_filter(hotel_id, source_id))
+    """Delete only the chunks belonging to one hotel information source."""
+    collection = _collection()
+    source_chunk_ids = collection.get(
+        where=_source_filter(hotel_id, source_id),
+        include=[],
+    ).get("ids", [])
+    if source_chunk_ids:
+        # Delete by the IDs returned from the exact hotel/source metadata filter.
+        # This keeps cleanup scoped to this source and avoids touching other
+        # sources' vectors in the shared collection.
+        collection.delete(ids=source_chunk_ids)
+
+
