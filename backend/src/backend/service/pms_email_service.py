@@ -28,7 +28,7 @@ async def send_pms_email(
     if not PMS_ACCESS_TOKEN:
         return {
             "success": False,
-            "error": "HotelMate_PMS_ACCESS_TOKEN is not configured; transcript email was not sent.",
+            "error": "cannot send transcript email",
             "attachment_url": attachment_url,
         }
 
