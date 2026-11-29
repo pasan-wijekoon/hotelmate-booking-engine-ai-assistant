@@ -31,6 +31,7 @@ export async function createSessionOnBackend(
 ): Promise<boolean> {
   try {
     const payload = {
+      session_id: session.id,
       hotel_id: hotelId,
       started_at: new Date(session.created).toISOString(),
       messages: session.msgs.map(m => ({

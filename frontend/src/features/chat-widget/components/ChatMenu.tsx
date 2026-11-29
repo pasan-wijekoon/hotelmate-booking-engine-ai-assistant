@@ -3,8 +3,8 @@ import React, { useEffect, useRef } from 'react';
 interface ChatMenuProps {
   isOpen: boolean;
   onClose: () => void;
-  onOpenEmailModal: () => void;
   onExportTxt: () => void;
+  onEmailTranscript: () => void;
   onToggleSound: () => void;
   onDeleteCurrentChat: () => void;
   onRateChat: () => void;
@@ -15,8 +15,8 @@ interface ChatMenuProps {
 export const ChatMenu: React.FC<ChatMenuProps> = ({
   isOpen,
   onClose,
-  onOpenEmailModal,
   onExportTxt,
+  onEmailTranscript,
   onToggleSound,
   onDeleteCurrentChat,
   onRateChat,
@@ -88,7 +88,7 @@ export const ChatMenu: React.FC<ChatMenuProps> = ({
         title={hasUserMessages ? '' : 'Send a message first'}
         onClick={() => {
           onClose();
-          onOpenEmailModal();
+          onEmailTranscript();
         }}
       >
         Email transcript

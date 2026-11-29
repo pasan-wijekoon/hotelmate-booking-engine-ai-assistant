@@ -109,6 +109,7 @@ export const useChat = ({
     createSessionOnBackend(config.hotelId, newSession);
   }, [isBusy, messages, config.greeting, config.hotelId]);
 
+
   const deleteSession = useCallback((id: string) => {
     if (streamingSessionIdRef.current === id) {
       abortControllerRef.current?.abort();
@@ -219,16 +220,18 @@ export const useChat = ({
           errorMessage = err instanceof Error ? err.message : 'Please try again.';
         }
       } finally {
+        // A user stop also aborts the request, but should still reach the
+        // stopped-response UI below. Only session deletion invalidates it.
+        const requestWasInvalidated = streamingSessionIdRef.current !== sessionId;
         if (abortControllerRef.current === controller) {
           abortControllerRef.current = null;
-          streamingSessionIdRef.current = null;
+          if (!requestWasInvalidated) streamingSessionIdRef.current = null;
         }
+        if (requestWasInvalidated) return;
       }
 
       // Deleting the owning session clears its id before the aborted request settles.
       // In that case do not let this request's finally path overwrite newer UI state.
-      if (streamingSessionIdRef.current !== null && streamingSessionIdRef.current !== sessionId) return;
-      if (controller.signal.aborted && streamingSessionIdRef.current === null) return;
 
       let tag: 'Stopped' | 'Interrupted' | undefined;
       if (hasError) {
@@ -297,6 +300,6 @@ export const useChat = ({
     createNewChat,
     switchSession,
     deleteSession,
-    renameSession
+    renameSession,
   };
 };

@@ -8,8 +8,8 @@ import { ChatMenu } from './ChatMenu';
 import { SessionDrawer } from './SessionDrawer';
 import { MessageList } from './MessageList';
 import { MessageInput } from './MessageInput';
-import { EmailModal } from './EmailModal';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
+import { EmailModal } from './EmailModal';
 import { DEFAULT_CONFIG } from '../types/chat';
 import {
   DEFAULT_WIDGET_CONFIG,
@@ -26,8 +26,8 @@ export const ChatWidget: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [isSessionsOpen, setIsSessionsOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [isEmailModalOpen, setIsEmailModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [isEmailModalOpen, setIsEmailModalOpen] = useState(false);
   const [inputText, setInputText] = useState('');
   const [exportError, setExportError] = useState('');
   const [ratingOpen, setRatingOpen] = useState(false);
@@ -56,11 +56,12 @@ export const ChatWidget: React.FC = () => {
     createNewChat,
     switchSession,
     deleteSession,
-    renameSession
+    renameSession,
   } = useChat({
     config: chatConfig,
     onAssistantMessageFinished: playPop
   });
+  const activeSession = sessions.find((s: ChatSession) => s.id === activeSessionId);
 
   useEffect(() => {
     let isCurrent = true;
@@ -89,7 +90,6 @@ export const ChatWidget: React.FC = () => {
     setIsOpen(false);
     setIsSessionsOpen(false);
     setIsMenuOpen(false);
-    setIsEmailModalOpen(false);
     setIsDeleteModalOpen(false);
   }, []);
 
@@ -97,7 +97,7 @@ export const ChatWidget: React.FC = () => {
     (text: string) => {
       initAudio();
       setInputText('');
-      sendMessage(text);
+    sendMessage(text);
     },
     [initAudio, sendMessage]
   );
@@ -115,8 +115,6 @@ export const ChatWidget: React.FC = () => {
       if (e.key === 'Escape' && isOpen) {
         if (isDeleteModalOpen) {
           setIsDeleteModalOpen(false);
-        } else if (isEmailModalOpen) {
-          setIsEmailModalOpen(false);
         } else if (isMenuOpen) {
           setIsMenuOpen(false);
         } else if (isSessionsOpen) {
@@ -129,11 +127,10 @@ export const ChatWidget: React.FC = () => {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isDeleteModalOpen, isEmailModalOpen, isMenuOpen, isSessionsOpen, handleClose]);
+  }, [isOpen, isDeleteModalOpen, isMenuOpen, isSessionsOpen, handleClose]);
 
   const hasUserMessages = messages.some((m: ChatMessage) => m.role === 'user');
 
-  const activeSession = sessions.find((s: ChatSession) => s.id === activeSessionId);
   const handleRatingSubmit = async () => {
     if (!activeSessionId || rating < 1 || ratedSessionId === activeSessionId) return;
     try { await submitSessionRating(chatConfig.hotelId, activeSessionId, rating); setRated(true); setRatedSessionId(activeSessionId); setRatingOpen(false); }
@@ -230,8 +227,8 @@ export const ChatWidget: React.FC = () => {
           soundOn={soundOn}
           hasUserMessages={hasUserMessages}
           onClose={() => setIsMenuOpen(false)}
-          onOpenEmailModal={() => setIsEmailModalOpen(true)}
           onExportTxt={handleExportTxt}
+          onEmailTranscript={() => setIsEmailModalOpen(true)}
           onToggleSound={toggleSound}
           onDeleteCurrentChat={handleDeleteCurrentChat}
           onRateChat={() => { setRatingError(''); setRatingOpen(true); }}
@@ -247,7 +244,7 @@ export const ChatWidget: React.FC = () => {
           activeSessionId={activeSessionId}
           onClose={() => setIsSessionsOpen(false)}
           onSelectSession={switchSession}
-          onNewChat={createNewChat}
+          onNewChat={() => createNewChat()}
           onRenameSession={renameSession}
           onDeleteSession={deleteSession}
         />
@@ -269,10 +266,17 @@ export const ChatWidget: React.FC = () => {
           inputRef={inputRef}
         />
 
+
         <p className="cw-foot">
           AI-generated answers may be wrong. Don't share passwords or full card numbers here.
         </p>
 
+        <DeleteConfirmModal
+          isOpen={isDeleteModalOpen}
+          onClose={() => setIsDeleteModalOpen(false)}
+          onConfirm={handleConfirmDeleteCurrentChat}
+          sessionTitle={activeSession?.title}
+        />
         <EmailModal
           isOpen={isEmailModalOpen}
           onClose={() => setIsEmailModalOpen(false)}
@@ -280,12 +284,6 @@ export const ChatWidget: React.FC = () => {
           sessionTitle={activeSession?.title}
           hotelName={widgetConfig.hotel_name}
           hotelId={chatConfig.hotelId}
-        />
-        <DeleteConfirmModal
-          isOpen={isDeleteModalOpen}
-          onClose={() => setIsDeleteModalOpen(false)}
-          onConfirm={handleConfirmDeleteCurrentChat}
-          sessionTitle={activeSession?.title}
         />
       </section>
     </div>
