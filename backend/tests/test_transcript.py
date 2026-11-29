@@ -100,6 +100,9 @@ def test_email_transcript_endpoint(monkeypatch):
         "transcript_text": transcript_text
     }
     async def fake_send_pms_email(**kwargs):
+        assert "View transcript" in kwargs["body"]
+        assert "<table" in kwargs["body"]
+        assert kwargs["hotel_name"] == "Sunset Resort"
         return {
             "success": True,
             "status_code": 202,
