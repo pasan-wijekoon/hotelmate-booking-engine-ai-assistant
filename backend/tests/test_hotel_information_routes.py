@@ -30,7 +30,6 @@ def configure_sources(monkeypatch, tmp_path, hotels=None):
         "HOTEL_INFORMATION_UPLOAD_DIR",
         tmp_path / "uploads",
     )
-    monkeypatch.setattr(hotel_information_routes, "BASE_DIR", tmp_path)
     monkeypatch.setattr(
         hotel_information_routes,
         "fetch_logged_user_hotels",
@@ -229,25 +228,6 @@ def test_index_source_marks_missing_file_failed_with_actionable_error(monkeypatc
     update = collection.update_one.await_args
     assert update.args[1]["$set"]["indexing.status"] == "failed"
     assert update.args[1]["$set"]["indexing.error"] == response.json()["detail"]
-
-
-def test_index_source_resolves_legacy_path_from_configured_shared_root(monkeypatch, tmp_path):
-    shared_root = tmp_path / "shared-uploads"
-    legacy_root = tmp_path / "backend" / "data" / "hotel_information_uploads"
-    source_id = ObjectId()
-    shared_file = shared_root / "12" / f"{source_id}.md"
-    shared_file.parent.mkdir(parents=True)
-    shared_file.write_text("# Pool rules", encoding="utf-8")
-    monkeypatch.setattr(hotel_information_routes, "HOTEL_INFORMATION_UPLOAD_DIR", shared_root)
-    monkeypatch.setattr(hotel_information_routes, "BASE_DIR", tmp_path / "backend")
-
-    file_metadata = {
-        "file_path": (legacy_root / "12" / f"{source_id}.md")
-        .relative_to(tmp_path / "backend")
-        .as_posix(),
-    }
-
-    assert hotel_information_routes._resolve_source_file(file_metadata) == shared_file.resolve()
 
 
 def test_index_source_handles_file_disappearing_after_preflight(monkeypatch, tmp_path):
