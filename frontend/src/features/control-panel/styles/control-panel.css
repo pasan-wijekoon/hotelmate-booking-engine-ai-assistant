@@ -705,9 +705,33 @@
   gap: 8px;
 }
 
-.hotel-source-index {
+.hotel-source-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 92px;
+  width: 92px;
   min-height: 34px;
-  padding: 0 12px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  white-space: nowrap;
+}
+
+.hotel-source-actions {
+  display: grid;
+  grid-template-columns: 104px repeat(4, 92px);
+  align-items: center;
+  justify-items: stretch;
+  gap: 8px;
+}
+
+.hotel-source-status-control {
+  display: block;
+  width: 104px;
+}
+
+.hotel-source-status {
+  width: 100%;
 }
 
 .hotel-source-index-status {
@@ -729,8 +753,6 @@
 }
 
 .hotel-source-delete {
-  min-height: 34px;
-  padding: 0 12px;
   color: #a52e28;
 }
 
@@ -798,8 +820,12 @@
   }
 
   .hotel-source-actions {
-    align-items: flex-start;
-    flex-direction: column;
+    grid-template-columns: repeat(2, 92px);
+    justify-content: start;
+  }
+
+  .hotel-source-status-control {
+    grid-column: 1 / -1;
   }
 }
 
@@ -1089,4 +1115,38 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+/* Drag handle */
+.wc-chip-drag-handle {
+  cursor: grab;
+  user-select: none;
+  margin-right: 8px;
+  font-size: 12px;
+  color: #8fa3ad;
+}
+.wc-chip-drag-handle:active {
+  cursor: grabbing;
+}
+
+/* Reorder buttons */
+.wc-chip-reorder-btn {
+  background: transparent;
+  border: none;
+  font-size: 12px;
+  padding: 2px 4px;
+  cursor: pointer;
+  color: #30464f;
+}
+.wc-chip-reorder-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Dragging visual states */
+.wc-chip-item.is-dragging {
+  opacity: 0.5;
+  border: 2px dashed #1a73e8;
+}
+.wc-chip-item.is-drag-over {
+  background: #e8f0fe;
 }

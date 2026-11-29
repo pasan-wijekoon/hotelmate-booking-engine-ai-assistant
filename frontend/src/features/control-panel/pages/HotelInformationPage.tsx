@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useHotelContext } from '../context/HotelContext';
 import {
   deleteHotelInformationSource,
+  downloadHotelInformationSource,
   getHotelInformationSources,
   indexHotelInformationSource,
+  reuploadHotelInformationSource,
   updateHotelInformationSourceStatus,
   uploadHotelInformationSource,
 } from '../service/hotelInformationService';
@@ -11,7 +13,7 @@ import type { HotelInformationSource } from '../service/hotelInformationService'
 import { getControlPanelTokens } from '../utils/session';
 
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
-const ACCEPTED_FILE_TYPES = '.pdf,.docx,.txt,.csv,.md,.markdown';
+const ACCEPTED_FILE_TYPES = '.pdf,.docx,.md,.markdown';
 const LANGUAGES = [
   { value: 'en', label: 'English' },
   { value: 'si', label: 'Sinhala' },
@@ -48,6 +50,11 @@ export function HotelInformationPage() {
   const [successMessage, setSuccessMessage] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const sourceDialogRef = useRef<HTMLDialogElement>(null);
+  const reuploadFileInputRef = useRef<HTMLInputElement>(null);
+  const reuploadDialogRef = useRef<HTMLDialogElement>(null);
+  const [reuploadSource, setReuploadSource] = useState<HotelInformationSource | null>(null);
+  const [reuploadFile, setReuploadFile] = useState<File | null>(null);
+  const [isReuploading, setIsReuploading] = useState(false);
   const accessToken = getControlPanelTokens()?.accessToken;
   const isLoading = isHotelLoading
     || Boolean(selectedHotel && accessToken && loadedHotelID !== selectedHotel.hotelID);
@@ -96,6 +103,65 @@ export function HotelInformationPage() {
 
   function closeSourceDialog() {
     sourceDialogRef.current?.close();
+  }
+
+  function openReuploadDialog(source: HotelInformationSource) {
+    setErrorMessage('');
+    setSuccessMessage('');
+    setReuploadSource(source);
+    setReuploadFile(null);
+    if (reuploadFileInputRef.current) reuploadFileInputRef.current.value = '';
+    reuploadDialogRef.current?.showModal();
+  }
+
+  function closeReuploadDialog() {
+    reuploadDialogRef.current?.close();
+    setReuploadSource(null);
+    setReuploadFile(null);
+    if (reuploadFileInputRef.current) reuploadFileInputRef.current.value = '';
+  }
+
+  function handleReuploadFileChange(file: File | null) {
+    setReuploadFile(file);
+    setErrorMessage('');
+    setSuccessMessage('');
+    if (file && file.size > MAX_FILE_SIZE_BYTES) {
+      setErrorMessage('Files must be 10 MB or smaller.');
+      setReuploadFile(null);
+      if (reuploadFileInputRef.current) reuploadFileInputRef.current.value = '';
+    }
+  }
+
+  async function handleReupload(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedHotel || !reuploadSource || !reuploadFile) return;
+
+    const currentAccessToken = getControlPanelTokens()?.accessToken;
+    if (!currentAccessToken) {
+      setErrorMessage('Sign in again to reupload a hotel information source.');
+      return;
+    }
+
+    setIsReuploading(true);
+    setErrorMessage('');
+    setSuccessMessage('');
+    try {
+      const updated = await reuploadHotelInformationSource(
+        selectedHotel.hotelID,
+        currentAccessToken,
+        reuploadSource.id,
+        reuploadFile,
+      );
+      setSources((currentSources) =>
+        currentSources.map((item) => (item.id === updated.id ? updated : item)),
+      );
+      closeReuploadDialog();
+      setSuccessMessage('Source file reuploaded successfully.');
+    } catch (error: unknown) {
+      setErrorMessage(error instanceof Error ? error.message : 'Could not reupload the source.');
+    } finally {
+      setIsReuploading(false);
+    }
   }
 
   async function handleUpload(event: React.FormEvent<HTMLFormElement>) {
@@ -228,6 +294,29 @@ export function HotelInformationPage() {
     }
   }
 
+  async function handleDownloadSource(source: HotelInformationSource) {
+    if (!selectedHotel) return;
+    const currentAccessToken = getControlPanelTokens()?.accessToken;
+    if (!currentAccessToken) {
+      setErrorMessage('Sign in again to download a hotel information source.');
+      return;
+    }
+    setErrorMessage('');
+    try {
+      const blob = await downloadHotelInformationSource(selectedHotel.hotelID, currentAccessToken, source.id);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = source.fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (error: unknown) {
+      setErrorMessage(error instanceof Error ? error.message : 'Could not download the source.');
+    }
+  }
+
   const visibleSources = loadedHotelID === selectedHotel?.hotelID ? sources : [];
 
   return (
@@ -262,7 +351,7 @@ export function HotelInformationPage() {
           <section className="wc-section">
             <h2 className="wc-section-title" id="hotel-source-dialog-heading">Add a source</h2>
             <p className="wc-section-desc">
-              Upload PDF, DOCX, TXT, CSV, or Markdown files. Maximum file size is 10 MB.
+              Upload PDF, DOCX, or Markdown files. Maximum file size is 10 MB.
             </p>
             <div className="wc-field">
               <label className="wc-label" htmlFor="hotel-source-name">Source name</label>
@@ -325,6 +414,53 @@ export function HotelInformationPage() {
         </form>
       </dialog>
 
+      <dialog
+        ref={reuploadDialogRef}
+        className="hotel-source-dialog"
+        aria-labelledby="hotel-source-reupload-heading"
+      >
+        <form className="wc-form" onSubmit={handleReupload}>
+          <section className="wc-section">
+            <h2 className="wc-section-title" id="hotel-source-reupload-heading">
+              Reupload {reuploadSource?.name ?? 'source'}
+            </h2>
+            <p className="wc-section-desc">
+              Upload a replacement PDF, DOCX, or Markdown file. Maximum file size is 10 MB.
+            </p>
+            <div className="wc-field">
+              <label className="wc-label" htmlFor="hotel-information-reupload-file">Replacement file</label>
+              <input
+                ref={reuploadFileInputRef}
+                id="hotel-information-reupload-file"
+                type="file"
+                className="wc-input"
+                accept={ACCEPTED_FILE_TYPES}
+                onChange={(event) => handleReuploadFileChange(event.target.files?.[0] ?? null)}
+                disabled={isReuploading}
+                required
+              />
+            </div>
+            <div className="wc-actions">
+              <button
+                type="button"
+                className="wc-btn-secondary"
+                onClick={closeReuploadDialog}
+                disabled={isReuploading}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="wc-btn-primary"
+                disabled={!selectedHotel || !reuploadFile || isReuploading}
+              >
+                {isReuploading ? 'Reuploading…' : 'Reupload'}
+              </button>
+            </div>
+          </section>
+        </form>
+      </dialog>
+
       <section className="wc-section" aria-labelledby="hotel-sources-heading">
         <h2 className="wc-section-title" id="hotel-sources-heading">Sources</h2>
         {isLoading && selectedHotel && <p role="status">Loading sources…</p>}
@@ -371,7 +507,7 @@ export function HotelInformationPage() {
                   </label>
                   <button
                     type="button"
-                    className="wc-btn-secondary hotel-source-index"
+                    className="wc-btn-secondary hotel-source-action hotel-source-index"
                     onClick={() => { void handleIndexSource(source); }}
                     disabled={
                       source.status !== 'approved'
@@ -387,7 +523,28 @@ export function HotelInformationPage() {
                   </button>
                   <button
                     type="button"
-                    className="wc-btn-secondary hotel-source-delete"
+                    className="wc-btn-secondary hotel-source-action"
+                    onClick={() => { void handleDownloadSource(source); }}
+                    aria-label={`Download ${source.name}`}
+                  >
+                    Download
+                  </button>
+                  <button
+                    type="button"
+                    className="wc-btn-secondary hotel-source-action"
+                    onClick={() => openReuploadDialog(source)}
+                    disabled={
+                      indexingSourceIDs.has(source.id)
+                      || updatingSourceIDs.has(source.id)
+                      || deletingSourceIDs.has(source.id)
+                    }
+                    aria-label={`Reupload ${source.name}`}
+                  >
+                    Reupload
+                  </button>
+                  <button
+                    type="button"
+                    className="wc-btn-secondary hotel-source-action hotel-source-delete"
                     onClick={() => { void handleDeleteSource(source); }}
                     disabled={
                       indexingSourceIDs.has(source.id)

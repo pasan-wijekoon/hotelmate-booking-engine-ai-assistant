@@ -175,3 +175,97 @@ export async function deleteHotelInformationSource(
 
   if (!response.ok) throw new Error(await getErrorMessage(response));
 }
+
+export async function downloadHotelInformationSource(
+  hotelID: number,
+  accessToken: string,
+  sourceID: string,
+): Promise<Blob> {
+  const response = await fetch(
+    `${BACKEND_API_BASE_URL}/api/control-panel/hotels/${hotelID}/sources/${sourceID}/download`,
+    { headers: { Authorization: `Bearer ${accessToken}` } },
+  );
+  if (!response.ok) throw new Error(await getErrorMessage(response));
+  return response.blob();
+}
+
+export interface SourceContentResponse {
+  content: string;
+  fileName: string;
+  fileType: string;
+}
+
+export async function reuploadHotelInformationSource(
+  hotelID: number,
+  accessToken: string,
+  sourceID: string,
+  file: File,
+): Promise<HotelInformationSource> {
+  const body = new FormData();
+  body.append('file', file);
+
+  const response = await fetch(
+    `${BACKEND_API_BASE_URL}/api/control-panel/hotels/${hotelID}/sources/${sourceID}/file`,
+    {
+      method: 'PUT',
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body,
+    },
+  );
+
+  if (!response.ok) throw new Error(await getErrorMessage(response));
+  const result: unknown = await response.json();
+  if (!isHotelInformationSource(result)) {
+    throw new Error('The backend returned invalid hotel source metadata.');
+  }
+  return result;
+}
+
+export async function getHotelInformationSourceContent(
+  hotelID: number,
+  accessToken: string,
+  sourceID: string,
+): Promise<SourceContentResponse> {
+  const response = await fetch(
+    `${BACKEND_API_BASE_URL}/api/control-panel/hotels/${hotelID}/sources/${sourceID}/content`,
+    {
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+    },
+  );
+
+  if (!response.ok) throw new Error(await getErrorMessage(response));
+  return (await response.json()) as SourceContentResponse;
+}
+
+export async function updateHotelInformationSourceContent(
+  hotelID: number,
+  accessToken: string,
+  sourceID: string,
+  content: string,
+): Promise<HotelInformationSource> {
+  const response = await fetch(
+    `${BACKEND_API_BASE_URL}/api/control-panel/hotels/${hotelID}/sources/${sourceID}/content`,
+    {
+      method: 'PUT',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ content }),
+    },
+  );
+
+  if (!response.ok) throw new Error(await getErrorMessage(response));
+  const result: unknown = await response.json();
+  if (!isHotelInformationSource(result)) {
+    throw new Error('The backend returned invalid hotel source metadata.');
+  }
+  return result;
+}
