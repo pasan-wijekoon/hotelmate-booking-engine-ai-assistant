@@ -35,6 +35,50 @@ const COLOR_FIELDS = [
 type ColorKey = typeof COLOR_FIELDS[number]['key'];
 
 export function WidgetConfigurationPage() {
+  // Drag-and-drop state for quick prompts
+  const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+
+  // Helper to move chip up/down via buttons
+  const moveChip = (index: number, direction: 'up' | 'down') => {
+    const newChips = [...cfg.chips];
+    const targetIdx = direction === 'up' ? index - 1 : index + 1;
+    if (targetIdx < 0 || targetIdx >= newChips.length) return;
+    const [moved] = newChips.splice(index, 1);
+    newChips.splice(targetIdx, 0, moved);
+    set('chips', newChips);
+    setSaved(false);
+  };
+
+  const handleDragStart = (index: number, e: React.DragEvent<HTMLLIElement>) => {
+    setDraggedIndex(index);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', String(index));
+  };
+
+  const handleDragOver = (index: number, e: React.DragEvent<HTMLLIElement>) => {
+    e.preventDefault();
+    setDragOverIndex(index);
+  };
+
+  const handleDragEnd = () => {
+    setDraggedIndex(null);
+    setDragOverIndex(null);
+  };
+
+  const handleDrop = (index: number, e: React.DragEvent<HTMLLIElement>) => {
+    e.preventDefault();
+    const fromIdx = draggedIndex ?? Number(e.dataTransfer.getData('text/plain'));
+    if (fromIdx === index || fromIdx < 0) return;
+    const newChips = [...cfg.chips];
+    const [moved] = newChips.splice(fromIdx, 1);
+    newChips.splice(index, 0, moved);
+    set('chips', newChips);
+    setSaved(false);
+    setDraggedIndex(null);
+    setDragOverIndex(null);
+  };
+
   const { selectedHotel, isLoading: isHotelLoading } = useHotelContext();
   const [cfg, setCfg] = useState<WidgetConfig>(DEFAULT_WIDGET_CONFIG);
   const [colorDrafts, setColorDrafts] = useState<Record<ColorKey, string>>(
@@ -244,18 +288,42 @@ export function WidgetConfigurationPage() {
             <p className="wc-section-desc">Chips shown to guests at the start of a conversation.</p>
 
             <ul className="wc-chips-list">
-              {cfg.chips.map(chip => (
-                <li key={chip} className="wc-chip-item">
+              {cfg.chips.map((chip, idx) => (
+                <li
+                  key={chip}
+                  className={
+                    `wc-chip-item${idx === draggedIndex ? " is-dragging" : ""}${idx === dragOverIndex ? " is-drag-over" : ""}`
+                  }
+                  draggable
+                  onDragStart={e => handleDragStart(idx, e)}
+                  onDragOver={e => handleDragOver(idx, e)}
+                  onDragEnd={handleDragEnd}
+                  onDrop={e => handleDrop(idx, e)}
+                >
+                  <span className="wc-chip-drag-handle" aria-label="Drag chip" title="Drag to reorder">⋮⋮</span>
                   <span className="wc-chip-label">{chip}</span>
+                  <button
+                    type="button"
+                    className="wc-chip-reorder-btn"
+                    onClick={() => moveChip(idx, 'up')}
+                    disabled={idx === 0}
+                    aria-label="Move chip up"
+                  >▲</button>
+                  <button
+                    type="button"
+                    className="wc-chip-reorder-btn"
+                    onClick={() => moveChip(idx, 'down')}
+                    disabled={idx === cfg.chips.length - 1}
+                    aria-label="Move chip down"
+                  >▼</button>
                   <button
                     type="button"
                     className="wc-chip-remove"
                     onClick={() => removeChip(chip)}
                     aria-label={`Remove "${chip}"`}
-                  >
-                    ✕
-                  </button>
+                  >✕</button>
                 </li>
+
               ))}
             </ul>
 
