@@ -38,6 +38,8 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
         className="cw-ib"
         type="button"
         aria-label="Chats and new chat"
+        title="Create new session"
+        data-tooltip="Create new session"
         aria-expanded={isSessionsOpen}
         onClick={onToggleSessions}
       >
@@ -58,6 +60,8 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
         className="cw-ib"
         type="button"
         aria-label="More options"
+        title="More options"
+        data-tooltip="More options"
         aria-haspopup="menu"
         aria-expanded={isMenuOpen}
         onClick={e => {

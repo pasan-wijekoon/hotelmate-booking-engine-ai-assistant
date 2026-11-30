@@ -243,11 +243,14 @@ export const ChatWidget: React.FC = () => {
           role="separator"
           aria-label="Resize chat width"
           aria-orientation="vertical"
+          data-tooltip="Drag to resize chat width"
           onPointerDown={handleResizeStart}
           onPointerMove={handleResizeMove}
           onPointerUp={handleResizeEnd}
           onPointerCancel={handleResizeEnd}
-        />
+        >
+          <span aria-hidden="true">⋮</span>
+        </div>
         <ChatHeader
           hotelName={widgetConfig.hotel_name}
           logoUrl={widgetConfig.logo_url}
