@@ -10,6 +10,7 @@ from backend.agents.default.coordinator.catalog import get_default_agent_catalog
 from backend.agents.default.coordinator.agent_runtime import AgentResult
 from backend.agents.default.coordinator.coordinator_agent import CoordinatorAgent
 from backend.agents.default.coordinator.coordinator_agent import compose_limit_reply
+from backend.agents.default.coordinator.observation import Observation
 from backend.agents.default.coordinator.trace import ReActTrace
 from backend.llm import FakeChatClient
 from backend.service.pms_client import PmsHttpError, PmsTimeout
@@ -100,6 +101,125 @@ async def test_coordinator_availability_prompt_keeps_availability_in_its_worker(
     assert "list_available_room_types" in system_prompt
     assert "check_availability only after the guest chooses a returned room option" in system_prompt
     assert "Call check_availability and obtain a successful result before calling any rate-plan or meal-plan tool." in system_prompt
+
+
+@pytest.mark.asyncio
+async def test_coordinator_preserves_hotel_and_guest_email_addresses():
+    async def search_hotel_information(query, language=None):
+        return success_envelope({
+            "found": True,
+            "snippets": [{
+                "text": "Front desk contact: frontdesk@hotel.example.",
+                "source_id": "front_desk_contacts",
+            }],
+        })
+
+    fake_llm = FakeChatClient([
+        {
+            "role": "assistant",
+            "content": "I will look up the verified front desk contact.",
+            "tool_calls": [{
+                "id": "hotel-contact",
+                "function": {
+                    "name": "search_hotel_information",
+                    "arguments": "{\"query\":\"front desk email\"}",
+                },
+            }],
+        },
+        {
+            "role": "assistant",
+            "content": (
+                "The front desk email is frontdesk@hotel.example. "
+                "Your email is guest@example.com."
+            ),
+        },
+    ])
+    coordinator = CoordinatorAgent(
+        ctx=SessionContext(hotel_id=1, session_id="verified-hotel-email"),
+        llm_client=fake_llm,
+    )
+    install_fake_tools(
+        coordinator,
+        [fake_tool("search_hotel_information", search_hotel_information)],
+    )
+
+    result = await coordinator.run([
+        {"role": "user", "content": "What is the front desk email?"},
+    ])
+
+    assert "frontdesk@hotel.example" in result["reply"]
+    assert "guest@example.com" in result["reply"]
+
+
+@pytest.mark.asyncio
+async def test_hotel_information_delegation_preserves_email_addresses(monkeypatch):
+    async def fake_run_agent(descriptor, task, inputs, ctx, parent_trace, remaining_run_seconds=None):
+        worker_trace = parent_trace.child(descriptor.name)
+        observation = Observation.from_result(
+            "search_hotel_information",
+            success_envelope({
+                "found": True,
+                "snippets": [{
+                    "text": "Front desk contact: frontdesk@hotel.example.",
+                    "source_id": "front_desk_contacts",
+                }],
+            }),
+        )
+        worker_trace.add(
+            index=1,
+            thought="",
+            actions=[{"tool": "search_hotel_information", "args_sig": "test"}],
+            observations=[observation],
+            elapsed_ms=1,
+        )
+        result = AgentResult(
+            agent="hotel_information",
+            status="ok",
+            summary=(
+                "The front desk email is frontdesk@hotel.example. "
+                "Your email is guest@example.com."
+            ),
+        )
+        return result
+
+    monkeypatch.setattr(coordinator_module, "run_agent", fake_run_agent)
+    fake_llm = FakeChatClient([
+        {
+            "role": "assistant",
+            "content": "I will check the approved hotel contact information.",
+            "tool_calls": [{
+                "id": "hotel-delegation",
+                "function": {
+                    "name": "delegate_hotel_information",
+                    "arguments": json.dumps({
+                        "task": "Find the front desk email.",
+                        "inputs": {},
+                    }),
+                },
+            }],
+        },
+        {
+            "role": "assistant",
+            "content": (
+                "The front desk email is frontdesk@hotel.example. "
+                "Your email is guest@example.com."
+            ),
+        },
+    ])
+    coordinator = CoordinatorAgent(
+        ctx=SessionContext(hotel_id=1, session_id="delegated-hotel-email"),
+        llm_client=fake_llm,
+    )
+
+    result = await coordinator.run([
+        {"role": "user", "content": "What is the front desk email?"},
+    ])
+
+    assert "frontdesk@hotel.example" in result["reply"]
+    assert "guest@example.com" in result["reply"]
+    delegated_observation = fake_llm.calls[1]["messages"][-1]["content"]
+    assert "frontdesk@hotel.example" in delegated_observation
+    assert "guest@example.com" in delegated_observation
 
 
 @pytest.mark.parametrize("limit", [
@@ -687,7 +807,7 @@ async def test_recent_observations_are_prompted_and_compact_entries_persisted():
     assert len(state_service.persisted) == 1
     assert state_service.persisted[0]["tool"] == "lookup_tool"
     assert "guest@example.com" not in str(state_service.persisted)
-    assert "guest@example.com" not in result["trace"].last_observation().to_model_json()
+    assert "guest@example.com" in result["trace"].last_observation().to_model_json()
 
 
 @pytest.mark.asyncio

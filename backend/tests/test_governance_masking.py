@@ -7,7 +7,6 @@ from backend.governance.masking import (
     contains_card_data,
     mask_card_numbers,
     mask_cvv,
-    mask_pii,
     mask_all_sensitive,
     luhn_checksum_valid,
 )
@@ -51,16 +50,13 @@ def test_mask_cvv():
     assert "4567" not in masked
 
 
-def test_mask_pii():
-    text = "Send confirmation to john.doe@example.com please."
-    masked = mask_pii(text)
-    assert "j******e@example.com" in masked
-    assert "john.doe@example.com" not in masked
-
-
 def test_mask_all_sensitive():
-    text = "Guest john.doe@example.com provided card 4532 0151 1283 0366 and CVV: 789"
+    text = (
+        "Guest john.doe@example.com, phone +94 77 123 4567, "
+        "provided card 4532 0151 1283 0366 and CVV: 789"
+    )
     sanitized = mask_all_sensitive(text)
+    assert "john.doe@example.com" in sanitized
+    assert "+94 77 123 4567" in sanitized
     assert "**** **** **** 0366" in sanitized
     assert "CVV: ***" in sanitized
-    assert "j******e@example.com" in sanitized

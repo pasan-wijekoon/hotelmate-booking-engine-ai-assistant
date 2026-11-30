@@ -40,7 +40,7 @@ def test_reads_legacy_and_classified_error_envelopes():
     assert classified.retryable is True
 
 
-def test_model_json_is_compact_and_does_not_expose_private_fields():
+def test_model_json_is_compact_and_preserves_email_fields():
     observation = Observation(
         tool="lookup",
         ok=True,
@@ -55,5 +55,70 @@ def test_model_json_is_compact_and_does_not_expose_private_fields():
     parsed = json.loads(rendered)
     assert " " not in rendered
     assert "Guest Example" not in rendered
-    assert "guest@example.com" not in rendered
-    assert parsed["data"] == {"nested": {"result": "confirmed"}}
+    assert "guest@example.com" in rendered
+    assert parsed["data"] == {
+        "guest_email": "guest@example.com",
+        "nested": {"result": "confirmed"},
+    }
+
+
+def test_hotel_information_snippets_preserve_emails():
+    observation = Observation.from_result(
+        "search_hotel_information",
+        {
+            "success": True,
+            "data": {
+                "found": True,
+                "message": "Guest email: guest@example.com",
+                "snippets": [{
+                    "text": "Contact the front desk at frontdesk@hotel.example.",
+                    "source_id": "front_desk_contacts",
+                }],
+            },
+        },
+    )
+
+    rendered = observation.to_model_json()
+    assert "frontdesk@hotel.example" in rendered
+    assert "guest@example.com" in rendered
+
+
+def test_verified_hotel_phone_numbers_are_preserved():
+    observation = Observation.from_result(
+        "search_hotel_information",
+        {
+            "success": True,
+            "data": {
+                "found": True,
+                "snippets": [{
+                    "text": "Front desk contact: +94 77 123 4567.",
+                    "source_id": "front_desk_contacts",
+                }],
+            },
+        },
+    )
+
+    rendered = observation.to_model_json()
+    assert "+94 77 123 4567" in rendered
+
+
+def test_hotel_agent_email_summary_preserves_emails_for_coordinator():
+    observation = Observation.from_result(
+        "delegate_hotel_information",
+        {
+            "success": True,
+            "data": {
+                "agent_result": {
+                    "status": "ok",
+                    "summary": (
+                        "The front desk email is frontdesk@hotel.example. "
+                        "Your email is guest@example.com."
+                    ),
+                },
+            },
+        },
+    )
+
+    rendered = observation.to_model_json()
+    assert "frontdesk@hotel.example" in rendered
+    assert "guest@example.com" in rendered
