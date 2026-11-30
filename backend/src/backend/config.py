@@ -6,6 +6,7 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 load_dotenv(dotenv_path=BASE_DIR / ".env")
 
+
 HOST: str = os.getenv("HOST", "127.0.0.1")
 PORT: int = int(os.getenv("PORT", "8000"))
 
@@ -31,15 +32,15 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 
 raw_upload_dir = os.getenv("HOTEL_INFORMATION_UPLOAD_DIR", "").strip()
-HOTEL_INFORMATION_UPLOAD_DIR: Path = (
-    Path(raw_upload_dir).expanduser()
-   
-)
-if not HOTEL_INFORMATION_UPLOAD_DIR.is_absolute():
-    HOTEL_INFORMATION_UPLOAD_DIR = BASE_DIR / HOTEL_INFORMATION_UPLOAD_DIR
-HOTEL_INFORMATION_VECTOR_DIR: Path = Path(
-    os.getenv("HOTEL_INFORMATION_VECTOR_DIR", str(BASE_DIR / "data" / "hotel_information_vectors"))
-)
+
+HOTEL_INFORMATION_UPLOAD_DIR: Path = BASE_DIR / Path(
+    os.getenv("HOTEL_INFORMATION_UPLOAD_DIR", "").strip() or "data/hotel_information_uploads"
+).expanduser()
+
+HOTEL_INFORMATION_VECTOR_DIR: Path = BASE_DIR / Path(
+    os.getenv("HOTEL_INFORMATION_VECTOR_DIR", "").strip() or "data/hotel_information_vectors"
+).expanduser()
+
 SPECIALIZED_AGENT_TOOLS_DIR: Path = Path(
     os.getenv("AGENT_TOOLS_DIR", str(BASE_DIR / "src" / "backend" / "tools" / "specialized_agents"))
 )
