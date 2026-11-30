@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 
 from bson import ObjectId
 from fastapi import APIRouter, File, Form, Header, HTTPException, Path as ApiPath, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from backend.config import (
@@ -122,6 +123,33 @@ async def list_hotel_information_sources(
     await _require_hotel_access(hotel_id, authorization)
     documents = await _get_collection().find({"hotel_id": hotel_id}).sort("-created_at").limit(1000).to_list()
     return [_serialize_source(document_dict(document)) for document in documents]
+
+
+@router.get("/{hotel_id}/sources/{source_id}/download")
+async def download_hotel_information_source(
+    hotel_id: Annotated[int, ApiPath(gt=0)],
+    source_id: str,
+    authorization: str | None = Header(default=None),
+) -> FileResponse:
+    await _require_hotel_access(hotel_id, authorization)
+    if not ObjectId.is_valid(source_id):
+        raise HTTPException(status_code=404, detail="Hotel information source not found.")
+
+    document = await _get_collection().find_one({"_id": ObjectId(source_id), "hotel_id": hotel_id})
+    if document is None:
+        raise HTTPException(status_code=404, detail="Hotel information source not found.")
+
+    source = document_dict(document)
+    file_metadata = source.get("file") or {}
+    file_path = _resolve_source_file(file_metadata)
+    if not file_path.is_file():
+        raise HTTPException(status_code=404, detail="The stored source file is missing.")
+
+    return FileResponse(
+        path=file_path,
+        filename=file_metadata.get("file_name") or file_path.name,
+        media_type="application/octet-stream",
+    )
 
 
 @router.patch("/{hotel_id}/sources/{source_id}", response_model=HotelInformationSource)
