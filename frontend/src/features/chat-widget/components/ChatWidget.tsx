@@ -37,6 +37,33 @@ export const ChatWidget: React.FC = () => {
   const [ratingError, setRatingError] = useState('');
 
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const panelRef = useRef<HTMLElement | null>(null);
+  const resizePointerRef = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null);
+  const [panelWidth, setPanelWidth] = useState<number | null>(null);
+
+  const handleResizeStart = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (window.matchMedia('(max-width: 480px)').matches) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    resizePointerRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startWidth: panelRef.current?.getBoundingClientRect().width ?? 460,
+    };
+  };
+
+  const handleResizeMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = resizePointerRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const width = drag.startWidth - (event.clientX - drag.startX);
+    setPanelWidth(Math.max(360, Math.min(width, window.innerWidth - 40)));
+  };
+
+  const handleResizeEnd = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (resizePointerRef.current?.pointerId === event.pointerId) {
+      resizePointerRef.current = null;
+    }
+  };
 
   const { soundOn, toggleSound, initAudio, playPop } = useAudio();
   const chatConfig = React.useMemo(() => ({
@@ -203,12 +230,24 @@ export const ChatWidget: React.FC = () => {
       <LaunchButton isOpen={isOpen} logoUrl={widgetConfig.logo_url} onOpen={handleOpen} />
 
       <section
+        ref={panelRef}
         className={`cw-panel ${isOpen ? 'open' : ''}`}
+        style={panelWidth ? { width: `min(${panelWidth}px, calc(100vw - 40px))` } : undefined}
         id="hmPanel"
         role="dialog"
         aria-label="HotelMate assistant chat"
         aria-hidden={!isOpen}
       >
+        <div
+          className="cw-resize-handle"
+          role="separator"
+          aria-label="Resize chat width"
+          aria-orientation="vertical"
+          onPointerDown={handleResizeStart}
+          onPointerMove={handleResizeMove}
+          onPointerUp={handleResizeEnd}
+          onPointerCancel={handleResizeEnd}
+        />
         <ChatHeader
           hotelName={widgetConfig.hotel_name}
           logoUrl={widgetConfig.logo_url}
