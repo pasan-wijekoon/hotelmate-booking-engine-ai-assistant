@@ -7,7 +7,6 @@ from backend.governance.masking import (
     contains_card_data,
     mask_card_numbers,
     mask_cvv,
-    mask_pii,
     mask_all_sensitive,
     luhn_checksum_valid,
 )
@@ -28,7 +27,6 @@ __all__ = [
     "contains_card_data",
     "mask_card_numbers",
     "mask_cvv",
-    "mask_pii",
     "mask_all_sensitive",
     "luhn_checksum_valid",
     "detect_prompt_injection",

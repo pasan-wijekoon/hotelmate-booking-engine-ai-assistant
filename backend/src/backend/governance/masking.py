@@ -65,54 +65,8 @@ def mask_cvv(text: str) -> str:
     )
 
 
-def mask_pii(text: str, mask_email: bool = True, mask_phone: bool = True) -> str:
-    """
-    Masks email addresses and phone numbers in public text and transcripts.
-    e.g. john.doe@example.com -> j***e@example.com
-         +94 77 123 4567 -> +94 77 *** **67
-    """
-    if not text:
-        return ""
-
-    result = text
-
-    if mask_email:
-        def _replace_email(match: re.Match) -> str:
-            full_email = match.group(0)
-            parts = full_email.split('@', 1)
-            if len(parts) == 2:
-                name, domain = parts
-                if len(name) <= 2:
-                    masked_name = "*".ljust(len(name), "*")
-                else:
-                    masked_name = f"{name[0]}{'*' * (len(name) - 2)}{name[-1]}"
-                return f"{masked_name}@{domain}"
-            return full_email
-
-        email_pattern = r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b'
-        result = re.sub(email_pattern, _replace_email, result)
-
-    if mask_phone:
-        # Match phone numbers (e.g. +94 77 1234567, 077-123-4567, +1-555-555-5555)
-        phone_pattern = r'(?:(?:\+|00)\d{1,3}[\s.-]?)?(?:\(?\d{2,4}\)?[\s.-]?)?\d{3,4}[\s.-]?\d{3,4}\b'
-        def _replace_phone(match: re.Match) -> str:
-            val = match.group(0)
-            digits = re.sub(r'\D', '', val)
-            # Only treat as phone if between 7 and 15 digits
-            if 7 <= len(digits) <= 15:
-                # Keep prefix and last 2 digits
-                return f"{val[:3]} *** {val[-2:]}"
-            return val
-
-        # Simple phone masking
-        # result = re.sub(phone_pattern, _replace_phone, result)
-
-    return result
-
-
 def mask_all_sensitive(text: str) -> str:
-    """Universal sanitization function combining card, cvv, and sensitive patterns."""
+    """Mask payment card numbers and security codes."""
     step1 = mask_card_numbers(text)
     step2 = mask_cvv(step1)
-    step3 = mask_pii(step2)
-    return step3
+    return step2

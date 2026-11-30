@@ -18,7 +18,7 @@ ErrorKind = Literal[
 ]
 
 _PRIVATE_KEY = re.compile(
-    r"(?:guest.?name|guest.?email|guest.?phone|email|phone|card|cvv|token|password|secret|authorization|stack|traceback)",
+    r"(?:guest.?name|card|cvv|token|password|secret|authorization|stack|traceback)",
     re.IGNORECASE,
 )
 
@@ -30,24 +30,6 @@ def safe_text(value: str) -> str:
         value,
     )
     scrubbed = mask_all_sensitive(scrubbed)
-    scrubbed = re.sub(
-        r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",
-        "[REDACTED]",
-        scrubbed,
-    )
-    def redact_phone(match: re.Match[str]) -> str:
-        candidate = match.group(0)
-        if re.fullmatch(r"\d{4}[-/]\d{1,2}[-/]\d{1,2}", candidate):
-            return candidate
-        if re.fullmatch(r"\d{1,2}:\d{2}(?::\d{2})?", candidate):
-            return candidate
-        return "[REDACTED]"
-
-    scrubbed = re.sub(
-        r"(?<!\d)(?:\+?\d[\s().-]*){7,15}(?!\d)",
-        redact_phone,
-        scrubbed,
-    )
     scrubbed = re.sub(
         r"(?i)\b(?:my name is|guest name[:=])\s+[A-Z][A-Za-z'-]*(?:\s+[A-Z][A-Za-z'-]*)?",
         "[REDACTED]",
