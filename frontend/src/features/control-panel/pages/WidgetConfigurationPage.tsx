@@ -5,8 +5,8 @@ import {
   DEFAULT_WIDGET_CONFIG,
   getControlPanelWidgetConfig,
   saveControlPanelWidgetConfig,
-} from '../../../services/widgetConfigService';
-import type { WidgetConfig } from '../../../services/widgetConfigService';
+} from '../service/widgetConfigService';
+import type { WidgetConfig } from '../service/widgetConfigService';
 
 const COLOR_FIELDS = [
   { key: 'brand_color', label: 'Brand colour' },
