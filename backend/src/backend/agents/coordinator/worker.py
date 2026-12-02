@@ -15,6 +15,7 @@ from backend.agents.coordinator.coordinator_agent import CoordinatorAgent
 from backend.database.database import db_manager, connect_to_mongo, close_mongo_connection
 from backend.tools.default_agent_tools.common import SessionContext
 from backend.config import RUN_TIMEOUT_SECONDS
+from backend.observability.langfuse import flush_langfuse, shutdown_langfuse
 
 logger = logging.getLogger("coordinator_worker")
 
@@ -124,7 +125,11 @@ async def run_worker_loop(hotel_id: int, session_id: str, language: str | None =
                         "message": error_message
                     })
     finally:
-        await close_mongo_connection()
+        try:
+            await close_mongo_connection()
+        finally:
+            flush_langfuse()
+            shutdown_langfuse()
 
 
 def main():

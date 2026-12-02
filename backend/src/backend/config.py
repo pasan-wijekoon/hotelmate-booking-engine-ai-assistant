@@ -66,6 +66,14 @@ NVIDIA_BASE_URL: str = os.getenv(
     "https://integrate.api.nvidia.com/v1",
 ).rstrip("/")
 
+LANGFUSE_ENABLED: bool = os.getenv("LANGFUSE_ENABLED", "false").strip().lower() in (
+    "1", "true", "yes", "on"
+)
+LANGFUSE_PUBLIC_KEY: str = os.getenv("LANGFUSE_PUBLIC_KEY", "").strip()
+LANGFUSE_SECRET_KEY: str = os.getenv("LANGFUSE_SECRET_KEY", "").strip()
+LANGFUSE_BASE_URL: str = (
+    os.getenv("LANGFUSE_BASE_URL") or os.getenv("LANGFUSE_HOST") or "https://cloud.langfuse.com"
+).strip().rstrip("/")
 
 # AI Runtime & Governance Settings
 MAX_CHAT_PROCESSES: int = int(os.getenv("MAX_CHAT_PROCESSES", "50"))

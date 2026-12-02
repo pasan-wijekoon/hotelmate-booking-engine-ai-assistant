@@ -18,6 +18,7 @@ from backend.api.agent_routes import router as agent_routes
 from backend.api.health_routes import router as health_router
 from backend.agents.default.coordinator.session_manager import default_session_manager
 from backend.llm import validate_llm_connectivity
+from backend.observability.langfuse import shutdown_langfuse
 
 logging.basicConfig(
     level=logging.INFO,
@@ -45,6 +46,7 @@ async def lifespan(app: FastAPI):
     # Shutdown: Close database connection and cleanup chat processes
     await default_session_manager.stop_reaper()
     await close_mongo_connection()
+    shutdown_langfuse()
 
 
 app = FastAPI(
