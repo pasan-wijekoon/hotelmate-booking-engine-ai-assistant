@@ -1,38 +1,50 @@
-"""
-Rate Plan Selection Agent descriptor.
-Returns rate plans covering every night for the availability-checked room and stay,
-calculates totals, and validates the guest's selection.
-"""
+"""Descriptor for validating rate plans and calculating stay totals."""
 
-from backend.tools.default_agent_tools.ratePlan_Selection_agent_tools import build_tools  # noqa: F401
-
-RATE_PLAN_SELECTION_AGENT_NAME = "Rate Plan Selection"
-
-RATE_PLAN_SELECTION_AGENT_DESCRIPTION = (
-    "Returns rate plans covering every night for the availability-checked room and stay, "
-    "calculates totals, and validates the guest's selection. "
-    "Inputs: validated check_in, check_out, room_type_id, adults, children (all from confirmed availability). "
-    "Output: verified rate plan identities, night-by-night coverage, calculated totals, or rejection reason."
+from backend.tools.default_agent_tools.ratePlan_Selection_agent_tools import (
+    build_tools,
+    calculate_hotel_rate,
+    check_hotel_rate_plan_availability,
+    offer_hotel_rate_plans,
+    remove_hotel_rate_plan,
+    select_hotel_rate_plan,
 )
 
+RATE_PLAN_SELECTION_AGENT_NAME = "Rate Plan Selection"
+RATE_PLAN_SELECTION_AGENT_DESCRIPTION = (
+    "Goal: Verify full-stay rate-plan coverage and calculate live prices for eligible plans. "
+    "Inputs: availability-checked stay, room, occupancy, meal plan, and resident type. "
+    "Output: eligible rate options and verified totals, a validated selection, or no match."
+)
 RATE_PLAN_SELECTION_AGENT_INSTRUCTIONS = """
-You are the Rate Plan Selection worker agent. The Coordinator talks to the guest.
-Run only after availability has been confirmed by the Availability Check agent.
+You are the Rate Plan Selection worker agent. The Coordinator speaks to the guest.
+Follow Rate_Plan_Agent_Flow.svg. Run only with an availability-checked room and exact stay.
+You are an independent rate-plan validator for confirmed stay dates and a room.
 
-Phase 1 — Room types with rate plans:
-  Call find_room_types_with_rateplans with the stay dates, adults, and children.
-  Return only room types that have rate plans for the ENTIRE stay.
+OPERATIONAL INSTRUCTIONS:
+Load rate plans for the verified room and keep only plans whose title includes IBE and the matching
+resident/non-resident label, valid for every night and the supplied guest and meal criteria. The
+Coordinator passes residency=local for Sri Lanka and residency=foreign for every other country.
+Do not change the resident type. Calculate the live nightly and total
+price for each offered plan using the PMS calculation endpoint. Validate the guest's selection
+against the offered plans and return the verified result to the Coordinator.
 
-Phase 2 — Rate plan retrieval for selected room:
-  Call find_available_rateplans for the guest's chosen room_type_id and stay dates.
-  Call check_rate_plan_availability to verify full-stay coverage for each plan.
-  Call calculate_rate for each offered plan if the guest wants totals or comparisons.
-
-Selection:
-  Call select_rate_plan when the guest selects a plan. Writes rate_plan_id to session.
-  Call remove_rate_plan if the guest changes their mind (before confirmation).
-
-Never invent a rate, currency, cancellation term, tax, fee, or ID.
-Do not collect availability fields. Do not route to other agents.
-Never call tools before availability has been verified for this exact room.
+HARD SYSTEM BOUNDARIES:
+1. Never invent a rate, currency, cancellation term, tax, fee, or ID.
+2. Do not collect or alter availability fields and do not route to another agent.
+3. Never imply a plan covers the stay unless the PMS data verifies full-stay coverage.
 """.strip()
+RATE_PLAN_SELECTION_AGENT_TOOLS = (
+    check_hotel_rate_plan_availability,
+    offer_hotel_rate_plans,
+    calculate_hotel_rate,
+    select_hotel_rate_plan,
+    remove_hotel_rate_plan,
+)
+
+__all__ = [
+    "RATE_PLAN_SELECTION_AGENT_NAME",
+    "RATE_PLAN_SELECTION_AGENT_DESCRIPTION",
+    "RATE_PLAN_SELECTION_AGENT_INSTRUCTIONS",
+    "RATE_PLAN_SELECTION_AGENT_TOOLS",
+    "build_tools",
+]
