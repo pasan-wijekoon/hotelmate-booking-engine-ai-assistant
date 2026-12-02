@@ -1,4 +1,5 @@
 import logging
+import sys
 from contextlib import asynccontextmanager
 import uvicorn
 from fastapi import FastAPI
@@ -78,7 +79,12 @@ def main() -> None:
     reload_enabled = should_enable_reload()
     if not reload_enabled:
         logger.info("Automatic reload is disabled on Windows to preserve subprocess support.")
-    uvicorn.run("backend.main:app", host=HOST, port=PORT, reload=reload_enabled)
+    # Uvicorn's asyncio loop setup selects WindowsSelectorEventLoopPolicy on
+    # Windows. That policy cannot create subprocesses, which the chat worker
+    # manager requires. runtime.py has already selected Proactor, so leave the
+    # policy intact on Windows and let asyncio use it.
+    loop = "none" if sys.platform == "win32" else "auto"
+    uvicorn.run("backend.main:app", host=HOST, port=PORT, reload=reload_enabled, loop=loop)
 
 if __name__ == "__main__":
     main()
