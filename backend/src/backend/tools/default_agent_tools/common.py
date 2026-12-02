@@ -4,9 +4,12 @@ Shared tool utilities, envelope formatting, validators, and description linting.
 
 from dataclasses import dataclass, field
 from datetime import date, datetime
+import hashlib
 import inspect
+import json
 import re
-from typing import Any, Callable, Mapping
+import re
+from typing import Any, Callable, Mapping, get_args, get_origin
 
 from backend.service.pms_client import PmsClient, default_pms_client
 
@@ -19,6 +22,27 @@ class SessionContext:
     language: str | None = None
     pms: PmsClient = field(default_factory=lambda: default_pms_client)
     db: Any = None
+
+
+def classify_residency(country: str) -> str:
+    """Map Sri Lanka to the local PMS residency; all other countries are foreign."""
+    if not isinstance(country, str) or not country.strip():
+        raise ValueError("country must be a non-empty country name.")
+    return "local" if country.strip().casefold() == "sri lanka" else "foreign"
+
+
+def rate_plan_matches_residency(title: Any, residency: str) -> bool:
+    """Require an IBE plan title with an explicit resident/non-resident label."""
+    if not isinstance(title, str) or residency not in {"local", "foreign"}:
+        return False
+    normalized = title.casefold()
+    if "ibe" not in normalized:
+        return False
+    non_resident = re.search(r"\bnon[\s_-]*resident\b", normalized) is not None
+    resident = re.search(r"\bresident\b", normalized) is not None
+    if residency == "local":
+        return resident and not non_resident
+    return non_resident
 
 
 def success_envelope(
@@ -77,6 +101,16 @@ def validate_non_negative_int(value: Any, field_name: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise ValueError(f"{field_name} must be a non-negative integer.")
     return value
+
+
+def booking_summary_hash(summary: dict[str, Any]) -> str:
+    """Return the canonical confirmation token for an exact booking summary."""
+    payload = {
+        key: value for key, value in summary.items()
+        if key != "confirmation_token"
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def parse_iso_date(value: Any, field_name: str) -> date:
@@ -138,6 +172,8 @@ def _parameters_schema_from_signature(fn: Callable[..., Any]) -> dict[str, Any]:
 
         name = parameter.name
         annotation = parameter.annotation
+        origin = get_origin(annotation)
+        args = get_args(annotation)
         if annotation in (int, "int") or name.endswith("_id") or name in (
             "adults", "children", "nights", "stay_nights", "room_count",
             "guest_count", "quantity",
@@ -147,8 +183,10 @@ def _parameters_schema_from_signature(fn: Callable[..., Any]) -> dict[str, Any]:
             schema = {"type": "number"}
         elif annotation in (bool, "bool"):
             schema = {"type": "boolean"}
-        elif annotation in (list, "list") or name.endswith("_ids"):
-            schema = {"type": "array", "items": {"type": "string"}}
+        elif origin is list or annotation in (list, "list") or name.endswith("_ids") or name == "package_choices":
+            item_type = args[0] if origin is list and args else str
+            item_schema = {"type": "integer"} if item_type in (int, "int") else {"type": "string"}
+            schema = {"type": "array", "items": item_schema}
         elif name in ("check_in", "check_out"):
             schema = {"type": "string", "format": "date"}
         else:
