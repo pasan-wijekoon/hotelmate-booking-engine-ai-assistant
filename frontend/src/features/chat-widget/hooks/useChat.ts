@@ -5,7 +5,12 @@ import { loadChatData, saveChatData, createNewSession } from '../service/chatSto
 import { streamChatReply } from '../service/chatStreamService';
 import { generateId, autoGenerateTitle } from '../utils/formatters';
 import { getSecurePaymentUrl } from '../utils/payment';
-import { deleteSessionFromBackend } from '../service/chatSessionSyncService';
+import {
+  createSessionOnBackend,
+  deleteSessionFromBackend,
+  syncSessionToBackend,
+  updateSessionEmailOnBackend,
+} from '../service/chatSessionSyncService';
 
 interface UseChatOptions {
   config?: ChatConfig;
@@ -30,6 +35,11 @@ export const useChat = ({
 
   const activeSession = data.sessions.find(s => s.id === data.active) || data.sessions[0];
   const messages = activeSession ? activeSession.msgs : [];
+
+  useEffect(() => {
+    if (!activeSession?.email || activeSession.msgs.some(message => message.role === 'user')) return;
+    void syncSessionToBackend(config.hotelId, activeSession);
+  }, [activeSession, config.hotelId]);
 
   // Keep the visible opening greeting in sync after the server config loads.
   // Only replace it while the active session is still greeting-only.
@@ -82,18 +92,35 @@ export const useChat = ({
     [isBusy]
   );
 
-  const createNewChat = useCallback(async () => {
+  const createNewChat = useCallback(async (email?: string) => {
     if (isBusy) return;
     // If the active chat has no user messages yet, just keep it
     if (!messages.some(m => m.role === 'user')) {
       return;
     }
-    const newSession = createNewSession(config.greeting);
+    const newSession = { ...createNewSession(config.greeting), ...(email ? { email } : {}) };
+    if (email && !(await createSessionOnBackend(config.hotelId, newSession))) {
+      throw new Error('Could not create the chat session. Please try again.');
+    }
     setData(prev => ({
       active: newSession.id,
       sessions: [newSession, ...prev.sessions]
     }));
   }, [isBusy, messages, config.greeting, config.hotelId]);
+
+  const updateSessionEmail = useCallback(async (sessionId: string, email: string) => {
+    const session = data.sessions.find(item => item.id === sessionId);
+    if (!session) throw new Error('Could not find this chat session. Please try again.');
+    if (session.email) {
+      await updateSessionEmailOnBackend(config.hotelId, sessionId, email);
+    } else if (!(await createSessionOnBackend(config.hotelId, { ...session, email }))) {
+      throw new Error('Could not create the chat session. Please try again.');
+    }
+    setData(prev => ({
+      ...prev,
+      sessions: prev.sessions.map(item => item.id === sessionId ? { ...item, email } : item),
+    }));
+  }, [config.hotelId, data.sessions]);
 
 
   const deleteSession = useCallback((id: string) => {
@@ -297,6 +324,7 @@ export const useChat = ({
     sendMessage,
     stopResponse,
     createNewChat,
+    updateSessionEmail,
     switchSession,
     deleteSession,
     renameSession,

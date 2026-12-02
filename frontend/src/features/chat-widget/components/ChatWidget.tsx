@@ -10,7 +10,9 @@ import { MessageList } from './MessageList';
 import { MessageInput } from './MessageInput';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { EmailModal } from './EmailModal';
+import { EmailCaptureModal } from './EmailCaptureModal';
 import { DEFAULT_CONFIG } from '../types/chat';
+import { loadChatEmail, saveChatEmail } from '../service/chatStorage';
 import {
   DEFAULT_WIDGET_CONFIG,
   getPublicWidgetConfig,
@@ -20,6 +22,11 @@ import { generateTranscriptText, exportChatAsTxt, maskCardNumbers } from '../uti
 import '../../../styles/chat-widget.css';
 import { submitSessionRating } from '../service/chatSessionSyncService';
 
+type EmailPrompt =
+  | { purpose: 'new-chat' }
+  | { purpose: 'associate-session'; sessionId: string; switchAfterSave: boolean }
+  | { purpose: 'change-session'; sessionId: string };
+
 export const ChatWidget: React.FC = () => {
   const [widgetConfig, setWidgetConfig] = useState<WidgetConfig>(DEFAULT_WIDGET_CONFIG);
   const [configError, setConfigError] = useState('');
@@ -28,6 +35,8 @@ export const ChatWidget: React.FC = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isEmailModalOpen, setIsEmailModalOpen] = useState(false);
+  const [emailPrompt, setEmailPrompt] = useState<EmailPrompt | null>(null);
+  const [savedEmail, setSavedEmail] = useState(loadChatEmail);
   const [inputText, setInputText] = useState('');
   const [exportError, setExportError] = useState('');
   const [ratingOpen, setRatingOpen] = useState(false);
@@ -81,6 +90,7 @@ export const ChatWidget: React.FC = () => {
     sendMessage,
     stopResponse,
     createNewChat,
+    updateSessionEmail,
     switchSession,
     deleteSession,
     renameSession,
@@ -89,6 +99,52 @@ export const ChatWidget: React.FC = () => {
     onAssistantMessageFinished: playPop
   });
   const activeSession = sessions.find((s: ChatSession) => s.id === activeSessionId);
+
+  const handleTranscriptEmailChange = useCallback(async (email: string) => {
+    if (!activeSession) throw new Error('No active chat session.');
+    await updateSessionEmail(activeSession.id, email);
+    saveChatEmail(email);
+    setSavedEmail(email);
+  }, [activeSession, updateSessionEmail]);
+
+  const handleChangeActiveEmail = useCallback(() => {
+    if (activeSession) setEmailPrompt({ purpose: 'change-session', sessionId: activeSession.id });
+  }, [activeSession]);
+
+  const handleStartNewChat = useCallback(() => {
+    if (savedEmail) void createNewChat(savedEmail);
+    else setEmailPrompt({ purpose: 'new-chat' });
+  }, [createNewChat, savedEmail]);
+
+  const handleSelectSession = useCallback((sessionId: string) => {
+    const target = sessions.find((s: ChatSession) => s.id === sessionId);
+    if (target && !target.email) {
+      setEmailPrompt({ purpose: 'associate-session', sessionId, switchAfterSave: true });
+      return;
+    }
+    switchSession(sessionId);
+  }, [sessions, switchSession]);
+
+  const handleEmailPromptSubmit = useCallback(async (email: string) => {
+    if (!emailPrompt) return;
+    if (emailPrompt.purpose === 'new-chat') {
+      await createNewChat(email);
+    } else {
+      await updateSessionEmail(emailPrompt.sessionId, email);
+      if (emailPrompt.purpose === 'associate-session' && emailPrompt.switchAfterSave) {
+        switchSession(emailPrompt.sessionId);
+      }
+    }
+    saveChatEmail(email);
+    setSavedEmail(email);
+    setEmailPrompt(null);
+  }, [createNewChat, emailPrompt, switchSession, updateSessionEmail]);
+
+  useEffect(() => {
+    if (!activeSession || activeSession.email || savedEmail || emailPrompt) return;
+    if (activeSession.msgs.some(message => message.role === 'user')) return;
+    setEmailPrompt({ purpose: 'associate-session', sessionId: activeSession.id, switchAfterSave: false });
+  }, [activeSession, emailPrompt, savedEmail]);
 
   useEffect(() => {
     let isCurrent = true;
@@ -122,11 +178,19 @@ export const ChatWidget: React.FC = () => {
 
   const handleSendMessage = useCallback(
     (text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed || isBusy) return;
+      if (!activeSession?.email) {
+        if (activeSession) {
+          setEmailPrompt({ purpose: 'associate-session', sessionId: activeSession.id, switchAfterSave: false });
+        }
+        return;
+      }
       initAudio();
       setInputText('');
-    sendMessage(text);
+      void sendMessage(trimmed);
     },
-    [initAudio, sendMessage]
+    [activeSession, initAudio, isBusy, sendMessage]
   );
 
   const handleSelectChip = useCallback(
@@ -232,7 +296,10 @@ export const ChatWidget: React.FC = () => {
       <section
         ref={panelRef}
         className={`cw-panel ${isOpen ? 'open' : ''}`}
-        style={panelWidth ? { width: `min(${panelWidth}px, calc(100vw - 40px))` } : undefined}
+        style={{
+          ...(panelWidth ? { width: `min(${panelWidth}px, calc(100vw - 40px))` } : {}),
+          '--panel-content-width': panelWidth ? `min(${panelWidth - 2}px, calc(100vw - 42px))` : '100%',
+        } as React.CSSProperties}
         id="hmPanel"
         role="dialog"
         aria-label="HotelMate assistant chat"
@@ -271,6 +338,7 @@ export const ChatWidget: React.FC = () => {
           onClose={() => setIsMenuOpen(false)}
           onExportTxt={handleExportTxt}
           onEmailTranscript={() => setIsEmailModalOpen(true)}
+          onChangeEmail={handleChangeActiveEmail}
           onToggleSound={toggleSound}
           onDeleteCurrentChat={handleDeleteCurrentChat}
           onRateChat={() => { setRatingError(''); setRatingOpen(true); }}
@@ -285,8 +353,8 @@ export const ChatWidget: React.FC = () => {
           sessions={sessions}
           activeSessionId={activeSessionId}
           onClose={() => setIsSessionsOpen(false)}
-          onSelectSession={switchSession}
-          onNewChat={() => createNewChat()}
+          onSelectSession={handleSelectSession}
+          onNewChat={handleStartNewChat}
           onRenameSession={renameSession}
           onDeleteSession={deleteSession}
         />
@@ -319,14 +387,33 @@ export const ChatWidget: React.FC = () => {
           onConfirm={handleConfirmDeleteCurrentChat}
           sessionTitle={activeSession?.title}
         />
-        <EmailModal
-          isOpen={isEmailModalOpen}
-          onClose={() => setIsEmailModalOpen(false)}
-          messages={messages}
-          sessionTitle={activeSession?.title}
-          hotelName={widgetConfig.hotel_name}
-          hotelId={chatConfig.hotelId}
-        />
+        {isEmailModalOpen && (
+          <EmailModal
+            isOpen={isEmailModalOpen}
+            onClose={() => setIsEmailModalOpen(false)}
+            messages={messages}
+            sessionTitle={activeSession?.title}
+            hotelName={widgetConfig.hotel_name}
+            hotelId={chatConfig.hotelId}
+            email={activeSession?.email || savedEmail}
+            onSaveEmail={handleTranscriptEmailChange}
+          />
+        )}
+        {emailPrompt && (
+          <EmailCaptureModal
+            isOpen
+            savedEmail={savedEmail}
+            initialEmail={emailPrompt.purpose === 'change-session' ? activeSession?.email || savedEmail : ''}
+            forceEdit={emailPrompt.purpose === 'change-session'}
+            canCancel={emailPrompt.purpose === 'change-session'}
+            title={emailPrompt.purpose === 'change-session' ? 'Change chat email' : 'Continue with your email'}
+            description={emailPrompt.purpose === 'change-session'
+              ? 'Choose the email address associated with this chat.'
+              : 'Enter an email address to continue with this chat.'}
+            onSubmit={handleEmailPromptSubmit}
+            onCancel={() => setEmailPrompt(null)}
+          />
+        )}
       </section>
     </div>
   );

@@ -5,6 +5,7 @@ interface ChatMenuProps {
   onClose: () => void;
   onExportTxt: () => void;
   onEmailTranscript: () => void;
+  onChangeEmail: () => void;
   onToggleSound: () => void;
   onDeleteCurrentChat: () => void;
   onRateChat: () => void;
@@ -17,6 +18,7 @@ export const ChatMenu: React.FC<ChatMenuProps> = ({
   onClose,
   onExportTxt,
   onEmailTranscript,
+  onChangeEmail,
   onToggleSound,
   onDeleteCurrentChat,
   onRateChat,
@@ -94,6 +96,16 @@ export const ChatMenu: React.FC<ChatMenuProps> = ({
         Email transcript
       </button>
 
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          onClose();
+          onChangeEmail();
+        }}
+      >
+        Change email
+      </button>
 
       <button
         type="button"

@@ -18,6 +18,7 @@ export interface ChatSession {
   created: number;
   updated: number;
   custom?: boolean;
+  email?: string;
   msgs: ChatMessage[];
 }
 

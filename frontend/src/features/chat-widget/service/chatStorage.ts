@@ -2,6 +2,24 @@ import type { ChatSession, ChatStorageData } from '../types/chat';
 import { DEFAULT_CONFIG } from '../types/chat';
 import { generateId } from '../utils/formatters';
 
+export const CHAT_EMAIL_STORAGE_KEY = 'hm-chat-email';
+
+export const loadChatEmail = (): string => {
+  try {
+    return localStorage.getItem(CHAT_EMAIL_STORAGE_KEY)?.trim() || '';
+  } catch {
+    return '';
+  }
+};
+
+export const saveChatEmail = (email: string): void => {
+  try {
+    localStorage.setItem(CHAT_EMAIL_STORAGE_KEY, email);
+  } catch (err) {
+    console.error('Failed to save chat email to localStorage', err);
+  }
+};
+
 export const createNewSession = (greeting: string = DEFAULT_CONFIG.greeting): ChatSession => ({
   id: generateId(),
   title: 'New chat',

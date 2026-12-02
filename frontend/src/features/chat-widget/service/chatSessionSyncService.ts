@@ -1,5 +1,6 @@
 import { BACKEND_API_BASE_URL } from '../../../config/backendApi';
-import type { ChatSession, ChatMessage } from '../types/chat';
+import type { ChatMessage } from '../types/chat';
+import type { ChatSession } from '../types/chat';
 const BACKEND_BASE = BACKEND_API_BASE_URL;
 
 export async function submitSessionRating(hotelId: number, sessionId: string, rating: number): Promise<void> {
@@ -22,33 +23,23 @@ export interface RemoteSession {
   }>;
 }
 
-/**
- * Upsert or synchronize an entire chat session and its current messages.
- */
-export async function createSessionOnBackend(
-  hotelId: number,
-  session: ChatSession
-): Promise<boolean> {
+export async function createSessionOnBackend(hotelId: number, session: ChatSession): Promise<boolean> {
   try {
-    const payload = {
-      session_id: session.id,
-      hotel_id: hotelId,
-      started_at: new Date(session.created).toISOString(),
-      messages: session.msgs.map(m => ({
-        role: m.role === 'user' ? 'guest' : 'assistant',
-        content: m.text,
-        t: m.t,
-      })),
-    };
-
     const res = await fetch(`${BACKEND_BASE}/api/chat-sessions`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(payload),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session_id: session.id,
+        hotel_id: hotelId,
+        email: session.email,
+        started_at: new Date(session.created).toISOString(),
+        messages: session.msgs.map(message => ({
+          role: message.role === 'user' ? 'guest' : 'assistant',
+          content: message.text,
+          t: message.t,
+        })),
+      }),
     });
-
     return res.ok;
   } catch (err) {
     console.warn(`[chatSync] Could not sync session ${session.id}:`, err);
@@ -58,19 +49,34 @@ export async function createSessionOnBackend(
 
 export async function syncSessionToBackend(hotelId: number, session: ChatSession): Promise<boolean> {
   try {
-    const payload = {
-      hotel_id: hotelId,
-      started_at: new Date(session.created).toISOString(),
-      messages: session.msgs.map(m => ({ role: m.role === 'user' ? 'guest' : 'assistant', content: m.text, t: m.t })),
-    };
     const res = await fetch(`${BACKEND_BASE}/api/chat-sessions/${encodeURIComponent(session.id)}`, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        hotel_id: hotelId,
+        ...(session.email ? { email: session.email } : {}),
+        started_at: new Date(session.created).toISOString(),
+        messages: session.msgs.map(message => ({
+          role: message.role === 'user' ? 'guest' : 'assistant',
+          content: message.text,
+          t: message.t,
+        })),
+      }),
     });
     return res.ok;
   } catch (err) {
     console.warn(`[chatSync] Could not sync session ${session.id}:`, err);
     return false;
   }
+}
+
+export async function updateSessionEmailOnBackend(hotelId: number, sessionId: string, email: string): Promise<void> {
+  const res = await fetch(`${BACKEND_BASE}/api/chat-sessions/${encodeURIComponent(sessionId)}/email`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ hotel_id: hotelId, email }),
+  });
+  if (!res.ok) throw new Error(`Could not update chat email (${res.status}).`);
 }
 
 /**

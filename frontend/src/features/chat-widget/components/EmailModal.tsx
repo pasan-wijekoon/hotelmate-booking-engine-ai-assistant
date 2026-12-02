@@ -9,6 +9,8 @@ interface EmailModalProps {
   sessionTitle?: string;
   hotelName?: string;
   hotelId?: number;
+  email?: string;
+  onSaveEmail?: (email: string) => Promise<void>;
 }
 
 export const EmailModal: React.FC<EmailModalProps> = ({
@@ -17,9 +19,11 @@ export const EmailModal: React.FC<EmailModalProps> = ({
   messages,
   sessionTitle,
   hotelName,
-  hotelId
+  hotelId,
+  email: initialEmail = '',
+  onSaveEmail,
 }) => {
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(initialEmail);
   const [error, setError] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [isDone, setIsDone] = useState(false);
@@ -40,6 +44,7 @@ export const EmailModal: React.FC<EmailModalProps> = ({
     setIsSending(true);
 
     try {
+      if (onSaveEmail && trimmed !== initialEmail) await onSaveEmail(trimmed);
       const response = await sendChatTranscriptApi(
         trimmed,
         messages,

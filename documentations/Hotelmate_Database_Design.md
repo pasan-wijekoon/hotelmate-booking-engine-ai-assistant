@@ -113,6 +113,7 @@ One document per chat. It holds the chat history, the state of the chat's coordi
 | `_id` | ObjectId | |
 | `session_id` | String | UUID |
 | `hotel_id` | Int32 | |
+| `email` | String \| null | Guest contact email for this chat. Required when a new chat is created; null is retained for legacy sessions until the guest supplies an address. |
 | `started_at` | Date | |
 | `coordinator_pid` | Int32 \| null | OS process ID of this chat's coordinator process. Set when the process starts, cleared when it stops |
 | `coordinator_status` | String | Suggested values: `starting` \| `running` \| `idle` \| `stopped` \| `failed` |
@@ -134,6 +135,7 @@ One document per chat. It holds the chat history, the state of the chat's coordi
 - Every guest message goes to the coordinator agent of the chat. The coordinator may call default or specialized agents, but it always writes the final answer. Agents never write to `messages[]`.
 - The coordinator process appends the guest message when it arrives and the final answer after the coordinator replies. It keeps the history in memory while the process lives and reloads it from this document if the process is restarted.
 - The rating belongs to the whole chat, so it is stored on the session document and not on a message. The guest can rate once. The value is written by the rating API, never by an agent.
+- `email` is guest-provided contact data associated with the session. The guest may update it; it is not included in chat messages or sent to the coordinator as prompt content. Existing documents may omit it until the guest supplies an address.
 - `coordinator_pid` is valid only on the server that started the process. If the backend runs on more than one server, add a `coordinator_host` field next to it.
 - `messages[]` is bounded by the run limits and the chat retention period. If chats could grow close to the 16 MB document limit, move messages to their own collection.
 
