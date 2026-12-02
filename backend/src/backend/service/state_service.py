@@ -7,6 +7,7 @@ import logging
 from typing import Any, Mapping
 
 from pymongo.errors import DuplicateKeyError
+from pymongo import ReturnDocument
 
 from backend.database.database import db_manager
 from backend.models.agent_state import AgentState, SharedState, BookingFlow, BookingFlowStep
@@ -20,16 +21,17 @@ FIELD_OWNERS: dict[str, set[str]] = {
     # Coordinator owns language and meta
     "language": {"coordinator", "system"},
     # Availability check agent owns stay dates and party size, room selection
-    "check_in": {"availability_check", "booking", "system"},
-    "check_out": {"availability_check", "booking", "system"},
-    "adults": {"availability_check", "booking", "system"},
-    "children": {"availability_check", "booking", "system"},
-    "room_type_id": {"availability_check", "booking", "system"},
-    "room_type": {"availability_check", "booking", "system"},
-    # Rate plan selection agent owns rate plan and residency
+    "check_in": {"availability_check", "availability_suggestion", "booking", "system"},
+    "check_out": {"availability_check", "availability_suggestion", "booking", "system"},
+    "adults": {"availability_check", "availability_suggestion", "booking", "system"},
+    "children": {"availability_check", "availability_suggestion", "booking", "system"},
+    "room_type_id": {"availability_check", "availability_suggestion", "booking", "system"},
+    "room_type": {"availability_check", "availability_suggestion", "booking", "system"},
+    "availability_suggestion_round": {"availability_suggestion", "system"},
+    # Rate plan selection validates plans; Availability Check records the guest's country-based residency.
     "rate_plan_id": {"rate_plan_selection", "booking", "system"},
-    "residency": {"rate_plan_selection", "booking", "system"},
-    "country": {"rate_plan_selection", "booking", "system"},
+    "residency": {"availability_check", "rate_plan_selection", "booking", "system"},
+    "country": {"availability_check", "rate_plan_selection", "booking", "system"},
     # Meal plan selection agent owns meal plan choice
     "meal_plan_id": {"meal_plan_selection", "booking", "system"},
     "meal_plan": {"meal_plan_selection", "booking", "system"},
@@ -54,8 +56,8 @@ _BOOKING_FLOW_NEXT = {
     None: {"summary_shown"},
     "summary_shown": {"confirmed"},
     "confirmed": {"rechecked"},
-    "rechecked": {"tentative_booked"},
-    "tentative_booked": {"paid"},
+    "rechecked": {"tentative_booked", "booked"},
+    "tentative_booked": {"paid", "booked"},
     "paid": {"booked"},
     "booked": set(),
 }
@@ -72,7 +74,7 @@ class FieldOwnershipError(PermissionError):
 
 
 class StateMachineError(RuntimeError):
-    """Raised when a booking/payment state transition is illegal."""
+    """Raised when a booking state transition is illegal."""
     pass
 
 
@@ -85,6 +87,11 @@ class StateService:
         db = self._db_client if self._db_client is not None else db_manager.db
         if db is None:
             raise RuntimeError("Database connection not initialized.")
+        if isinstance(db, Mapping):
+            collection = db.get("agent_states")
+            if collection is None:
+                raise RuntimeError("Agent state collection is not configured.")
+            return collection
         return AgentStateDocument
 
     async def get_state(
@@ -119,6 +126,9 @@ class StateService:
         # Never send "_id": null. MongoDB allows only one document with a null _id,
         # so every session after the first would fail with a duplicate-key error.
         try:
+            if self.collection is not AgentStateDocument:
+                await self.collection.insert_one(new_state.model_dump(exclude={"id"}))
+                return new_state.model_dump(mode="python", exclude={"id"})
             saved = await AgentStateDocument(**new_state.model_dump(exclude={"id"})).insert()
             return document_dict(saved)
         except DuplicateKeyError:
@@ -154,30 +164,63 @@ class StateService:
         set_fields["updated_by"] = writer_name
         set_fields["updated_at"] = datetime.now(timezone.utc)
 
-        # Clear dependent selections if stay or party size changed
+        # Clear dependent selections only when a stay or party field actually changed.
+        # Explicit dependent writes in this same update remain in set_fields and win.
         stay_keys = {"check_in", "check_out", "adults", "children"}
         if stay_keys.intersection(updates.keys()):
-            set_fields["shared.room_type_id"] = None
-            set_fields["shared.room_type"] = None
-            set_fields["shared.rate_plan_id"] = None
-            set_fields["shared.meal_plan_id"] = None
-            set_fields["shared.meal_plan"] = None
-            set_fields["shared.selected_package_ids"] = []
-
-        result = await self.collection.find_one({
+            current_doc = await self.collection.find_one({
                 "hotel_id": hotel_id,
                 "session_id": session_id,
-                "version": expected_version,
-            }).update(
-            {"$set": set_fields, "$inc": {"version": 1}},
-            response_type=UpdateResponse.NEW_DOCUMENT,
-        )
+            })
+            current = document_dict(current_doc).get("shared", {}) if current_doc is not None else {}
+            if not isinstance(current, dict):
+                current = {}
+
+            def normalized(value: Any) -> Any:
+                if isinstance(value, datetime):
+                    return value.date().isoformat()
+                if isinstance(value, str):
+                    return value[:10]
+                return value
+
+            stay_changed = any(
+                normalized(updates[key]) != normalized(current.get(key))
+                for key in stay_keys.intersection(updates.keys())
+            )
+            if stay_changed:
+                for dependent in (
+                    "room_type_id",
+                    "room_type",
+                    "rate_plan_id",
+                    "meal_plan_id",
+                    "meal_plan",
+                    "selected_package_ids",
+                ):
+                    if dependent not in updates:
+                        set_fields[f"shared.{dependent}"] = (
+                            [] if dependent == "selected_package_ids" else None
+                        )
+
+        query = {
+            "hotel_id": hotel_id,
+            "session_id": session_id,
+            "version": expected_version,
+        }
+        update = {"$set": set_fields, "$inc": {"version": 1}}
+        if self.collection is not AgentStateDocument:
+            result = await self.collection.find_one_and_update(
+                query, update, return_document=ReturnDocument.AFTER
+            )
+        else:
+            result = await self.collection.find_one(query).update(
+                update, response_type=UpdateResponse.NEW_DOCUMENT
+            )
 
         if result is None:
             raise StateConflictError(
                 f"State update conflict for session {session_id} (version {expected_version} mismatch)."
             )
-        return document_dict(AgentStateDocument.model_validate(result))
+        return document_dict(result if self.collection is not AgentStateDocument else AgentStateDocument.model_validate(result))
 
     async def apply_shared_updates(
         self,
@@ -236,15 +279,24 @@ class StateService:
 
         for attempt in range(max_retries):
             doc = await self.get_or_create(hotel_id, session_id)
-            result = await self.collection.find_one({
-                    "hotel_id": hotel_id,
-                    "session_id": session_id,
-                    "version": doc["version"],
-                }).update({
-                    "$push": {"trace": {"$each": list(entries), "$slice": -max_entries}},
-                    "$set": {"updated_by": "coordinator", "updated_at": datetime.now(timezone.utc)},
-                    "$inc": {"version": 1},
-                }, response_type=UpdateResponse.NEW_DOCUMENT)
+            query = {
+                "hotel_id": hotel_id,
+                "session_id": session_id,
+                "version": doc["version"],
+            }
+            update = {
+                "$push": {"trace": {"$each": list(entries), "$slice": -max_entries}},
+                "$set": {"updated_by": "coordinator", "updated_at": datetime.now(timezone.utc)},
+                "$inc": {"version": 1},
+            }
+            if self.collection is not AgentStateDocument:
+                result = await self.collection.find_one_and_update(
+                    query, update, return_document=ReturnDocument.AFTER
+                )
+            else:
+                result = await self.collection.find_one(query).update(
+                    update, response_type=UpdateResponse.NEW_DOCUMENT
+                )
             if result is not None:
                 return
             if attempt + 1 == max_retries:
@@ -269,7 +321,7 @@ class StateService:
     ) -> dict[str, Any]:
         """
         Update booking_flow fields with optimistic concurrency locking and step validation.
-        Written only by authorized system/booking/payment writers.
+        Written only by authorized system/booking writers.
         """
         allowed_writers = {"booking", "payment", "system"}
         if writer_name not in allowed_writers:
@@ -302,20 +354,26 @@ class StateService:
         set_fields["updated_by"] = writer_name
         set_fields["updated_at"] = datetime.now(timezone.utc)
 
-        result = await self.collection.find_one({
-                "hotel_id": hotel_id,
-                "session_id": session_id,
-                "version": expected_version,
-            }).update(
-            {"$set": set_fields, "$inc": {"version": 1}},
-            response_type=UpdateResponse.NEW_DOCUMENT,
-        )
+        query = {
+            "hotel_id": hotel_id,
+            "session_id": session_id,
+            "version": expected_version,
+        }
+        update = {"$set": set_fields, "$inc": {"version": 1}}
+        if self.collection is not AgentStateDocument:
+            result = await self.collection.find_one_and_update(
+                query, update, return_document=ReturnDocument.AFTER
+            )
+        else:
+            result = await self.collection.find_one(query).update(
+                update, response_type=UpdateResponse.NEW_DOCUMENT
+            )
 
         if result is None:
             raise StateConflictError(
                 f"Booking flow update conflict for session {session_id} (version {expected_version} mismatch)."
             )
-        return document_dict(AgentStateDocument.model_validate(result))
+        return document_dict(result if self.collection is not AgentStateDocument else AgentStateDocument.model_validate(result))
 
     async def apply_booking_updates(
         self,

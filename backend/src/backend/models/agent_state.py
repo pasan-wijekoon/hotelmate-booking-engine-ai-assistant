@@ -45,14 +45,19 @@ class SharedState(MongoBaseModel):
     rate_plan_id: Optional[int] = Field(default=None, description="Rate plan chosen from the PMS")
     meal_plan_id: Optional[int] = Field(default=None, description="Selected meal plan ID from PMS")
     meal_plan: Optional[str] = Field(default=None, description="Selected meal plan name")
-    residency: Optional[str] = Field(default=None, description="'local' or 'foreign'")
-    country: Optional[str] = Field(default=None, description="Country of residence if foreign")
+    residency: Optional[str] = Field(default=None, description="'local' for Sri Lanka; 'foreign' for all other countries")
+    country: Optional[str] = Field(default=None, description="Guest's country used to derive residency")
     guest_name: Optional[str] = Field(default=None, description="Personal data — masked to model")
     guest_email: Optional[str] = Field(default=None, description="Personal data — masked to model")
     guest_phone: Optional[str] = Field(default=None, description="Personal data — masked to model")
     selected_package_ids: list[int] = Field(
         default_factory=list,
         description="PMS package IDs selected for the current booking",
+    )
+    availability_suggestion_round: int = Field(
+        default=0,
+        ge=0,
+        description="Number of availability-suggestion searches used in this booking flow",
     )
 
 
