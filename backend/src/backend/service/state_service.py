@@ -35,6 +35,8 @@ FIELD_OWNERS: dict[str, set[str]] = {
     # Meal plan selection agent owns meal plan choice
     "meal_plan_id": {"meal_plan_selection", "booking", "system"},
     "meal_plan": {"meal_plan_selection", "booking", "system"},
+    "offered_rate_plan_ids": {"rate_plan_selection", "system"},
+    "offered_meal_plan_ids": {"meal_plan_selection", "system"},
     # Upselling agent owns package selections
     "selected_package_ids": {"upselling", "coordinator", "system"},
     # Personal details come through secure form / system intake
@@ -166,7 +168,7 @@ class StateService:
 
         # Clear dependent selections only when a stay or party field actually changed.
         # Explicit dependent writes in this same update remain in set_fields and win.
-        stay_keys = {"check_in", "check_out", "adults", "children"}
+        stay_keys = {"check_in", "check_out", "adults", "children", "room_type_id"}
         if stay_keys.intersection(updates.keys()):
             current_doc = await self.collection.find_one({
                 "hotel_id": hotel_id,
@@ -195,10 +197,18 @@ class StateService:
                     "meal_plan_id",
                     "meal_plan",
                     "selected_package_ids",
+                    "offered_rate_plan_ids",
+                    "offered_meal_plan_ids",
                 ):
                     if dependent not in updates:
                         set_fields[f"shared.{dependent}"] = (
-                            [] if dependent == "selected_package_ids" else None
+                            []
+                            if dependent in {
+                                "selected_package_ids",
+                                "offered_rate_plan_ids",
+                                "offered_meal_plan_ids",
+                            }
+                            else None
                         )
 
         query = {

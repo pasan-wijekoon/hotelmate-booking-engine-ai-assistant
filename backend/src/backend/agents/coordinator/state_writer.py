@@ -109,6 +109,30 @@ def shared_updates_for_tool(
                     updates[field] = value
         return "rate_plan_selection", updates
 
+    if tool == "offer_rate_plans":
+        rate_plan_ids = data.get("rate_plan_ids")
+        if not isinstance(rate_plan_ids, list):
+            return None
+        updates = {
+            "offered_rate_plan_ids": [
+                value for value in rate_plan_ids
+                if isinstance(value, int) and not isinstance(value, bool) and value > 0
+            ]
+        }
+        return "rate_plan_selection", updates
+
+    if tool == "offer_meal_plans":
+        meal_plan_ids = data.get("meal_plan_ids")
+        if not isinstance(meal_plan_ids, list):
+            return None
+        updates = {
+            "offered_meal_plan_ids": [
+                value for value in meal_plan_ids
+                if isinstance(value, int) and not isinstance(value, bool) and value > 0
+            ]
+        }
+        return "meal_plan_selection", updates
+
     if tool == "select_meal_plan":
         meal_plan_id = args.get("meal_plan_id")
         if not isinstance(meal_plan_id, int) or isinstance(meal_plan_id, bool) or meal_plan_id <= 0:

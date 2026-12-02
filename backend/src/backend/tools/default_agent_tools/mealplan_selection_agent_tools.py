@@ -6,6 +6,7 @@ import httpx
 
 from backend.config import PMS_ACCESS_TOKEN, PMS_API_BASE_URL
 from backend.service.pms_client import PmsClient, default_pms_client, PmsError
+from backend.service.state_service import default_state_service
 from backend.tools.default_agent_tools.availability_check_agent_tools import rate_plan_coverage
 from backend.tools.default_agent_tools.common import (
     SessionContext,
@@ -244,10 +245,27 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
             return error_envelope("meal_plans_unavailable", result["error"])
         offered_ids.clear()
         offered_ids.update(plan["meal_plan_id"] for plan in result["meal_plans"])
-        return success_envelope(result)
+        return success_envelope(
+            result,
+            state_writes={
+                "offered_meal_plan_ids": [
+                    plan["meal_plan_id"] for plan in result["meal_plans"]
+                ]
+            },
+        )
 
     async def select(meal_plan_id: int) -> dict[str, Any]:
-        if offered_ids and meal_plan_id not in offered_ids:
+        valid_offer_ids = set(offered_ids)
+        if not valid_offer_ids:
+            try:
+                state = await default_state_service.get_state(ctx.session_id, hotel_id=ctx.hotel_id)
+                valid_offer_ids = {
+                    value for value in (getattr(getattr(state, "shared", None), "offered_meal_plan_ids", []) or [])
+                    if isinstance(value, int) and not isinstance(value, bool) and value > 0
+                }
+            except Exception:
+                valid_offer_ids = set()
+        if valid_offer_ids and meal_plan_id not in valid_offer_ids:
             return error_envelope(
                 "meal_plan_not_available",
                 "Meal plan is not in the currently offered list.",

@@ -34,6 +34,20 @@ def test_availability_writes_only_tool_validated_values():
     }
 
 
+def test_offer_writes_use_offer_owner():
+    assert shared_updates_for_tool(
+        "offer_rate_plans",
+        {},
+        {"success": True, "data": {"rate_plan_ids": [170, 398]}},
+    ) == ("rate_plan_selection", {"offered_rate_plan_ids": [170, 398]})
+
+    assert shared_updates_for_tool(
+        "offer_meal_plans",
+        {},
+        {"success": True, "data": {"meal_plan_ids": [1, 2]}},
+    ) == ("meal_plan_selection", {"offered_meal_plan_ids": [1, 2]})
+
+
 def test_selection_writes_require_successful_validation():
     assert shared_updates_for_tool(
         "select_rate_plan",
