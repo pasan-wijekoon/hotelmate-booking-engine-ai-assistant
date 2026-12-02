@@ -107,6 +107,28 @@ def _date_value(row: dict[str, Any]) -> date | None:
     return None
 
 
+def _room_type_rows(
+    rate_rows: list[dict[str, Any]],
+    room_type_id: int,
+) -> list[dict[str, Any]]:
+    def room_of(row: dict[str, Any], keys: tuple[str, ...]) -> Any:
+        for key in keys:
+            if row.get(key) is not None:
+                return row.get(key)
+        return None
+
+    plans = [
+        row for row in rate_rows
+        if room_of(row, ("roomTypeID", "roomTypeId")) == room_type_id and _active(row)
+    ]
+    if not plans:
+        plans = [
+            row for row in rate_rows
+            if room_of(row, ("hotelRoomTypeID", "hotelRoomTypeId")) == room_type_id and _active(row)
+        ]
+    return plans
+
+
 def rate_plan_coverage(
     rate_rows: list[dict[str, Any]],
     room_type_id: int,
@@ -120,21 +142,10 @@ def rate_plan_coverage(
     both always agree. Rows without a recognised per-night date are treated as
     stay-wide offers, exactly as the room list always has.
     """
-    def room_of(row: dict[str, Any], keys: tuple[str, ...]) -> Any:
-        for key in keys:
-            if row.get(key) is not None:
-                return row.get(key)
-        return None
-
     plans = [
-        row for row in rate_rows
-        if room_of(row, ("roomTypeID", "roomTypeId")) == room_type_id and _active(row)
+        row for row in _room_type_rows(rate_rows, room_type_id)
+        if _active(row)
     ]
-    if not plans:  # some PMS rows carry only the hotel room type id
-        plans = [
-            row for row in rate_rows
-            if room_of(row, ("hotelRoomTypeID", "hotelRoomTypeId")) == room_type_id and _active(row)
-        ]
     if rate_plan_id is not None:
         plans = [row for row in plans if _rate_id(row) == rate_plan_id]
     nights: list[date] = []
@@ -237,8 +248,7 @@ async def get_available_room_types_with_rates(
                     "name": room.get("roomType") or room.get("roomTypeName"),
                 })
                 continue
-            plans = [row for row in rate_rows if row.get("roomTypeID", row.get("roomTypeId")) == room_id]
-            plans = [row for row in plans if _active(row)]
+            plans = _room_type_rows(rate_rows, room_id)
             if residency is not None:
                 plans = [
                     row for row in plans
@@ -247,23 +257,12 @@ async def get_available_room_types_with_rates(
                         residency,
                     )
                 ]
-            if not plans:
-                continue
-            dated = [row for row in plans if _date_value(row) is not None]
-            if dated:
-                by_plan: dict[int, set[date]] = {}
-                for row in dated:
-                    plan_id = _rate_id(row)
-                    date_value = _date_value(row)
-                    if plan_id and date_value:
-                        by_plan.setdefault(plan_id, set()).add(date_value)
-                expected: set[date] = set()
-                current = start
-                while current < end:
-                    expected.add(current)
-                    current += timedelta(days=1)
-                valid_ids = {plan_id for plan_id, covered in by_plan.items() if expected.issubset(covered)}
-                plans = [row for row in plans if _rate_id(row) in valid_ids]
+            plans = rate_plan_coverage(
+                plans,
+                room_id,
+                start,
+                end,
+            )["plans"]
             if not plans:
                 continue
             eligible_meal_plan_ids.update(
@@ -292,8 +291,13 @@ async def get_available_room_types_with_rates(
             elif not rate_rows:
                 reason = "no_rate_plan_for_dates"
             else:
-                fitting_room_ids = {_room_id(room) for room in fits}
-                fitting_rows = [row for row in rate_rows if _room_id(row) in fitting_room_ids]
+                fitting_rows = [
+                    row
+                    for room in fits
+                    if (room_id := _room_id(room)) is not None
+                    for row in _room_type_rows(rate_rows, room_id)
+                    if _active(row)
+                ]
                 if not fitting_rows:
                     reason = "no_rate_plan_for_dates"
                 elif residency is not None:

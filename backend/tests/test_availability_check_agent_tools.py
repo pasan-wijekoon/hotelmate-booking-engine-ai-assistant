@@ -156,6 +156,41 @@ async def test_get_available_room_types_with_rates(session_ctx):
 
 
 @pytest.mark.asyncio
+async def test_room_type_rates_can_match_hotel_room_type_id():
+    pms = FakePms(rates=[
+        {
+            "hotelRatePlanID": 101,
+            "hotelRoomTypeID": 7,
+            "ratePlanName": "IBE Resident",
+            "mealPlanID": 1,
+            "rateDate": "2026-12-08",
+        },
+        {
+            "hotelRatePlanID": 101,
+            "hotelRoomTypeID": 7,
+            "ratePlanName": "IBE Resident",
+            "mealPlanID": 1,
+            "rateDate": "2026-12-09",
+        },
+    ])
+
+    result = await availability_check_agent_tools.get_available_room_types_with_rates(
+        42,
+        "2026-12-08",
+        "2026-12-10",
+        2,
+        1,
+        residency="local",
+        pms=pms,
+    )
+
+    assert result["success"] is True
+    assert result["data"]["count"] == 1
+    assert result["data"]["room_types"][0]["room_type_id"] == 7
+    assert result["data"]["reason"] is None
+
+
+@pytest.mark.asyncio
 async def test_search_stay_options_returns_stable_live_options():
     class SearchPms(FakePms):
         async def get_available_rooms(self, hotel_id, room_type_id, check_in, check_out):
