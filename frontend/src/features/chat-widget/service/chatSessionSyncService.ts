@@ -15,6 +15,7 @@ export interface RemoteSession {
   _id?: string;
   hotel_id: number;
   session_id: string;
+  email?: string | null;
   started_at: string;
   messages: Array<{
     role: 'guest' | 'assistant';

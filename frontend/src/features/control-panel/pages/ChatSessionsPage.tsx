@@ -92,7 +92,7 @@ export function ChatSessionsPage() {
             </caption>
             <thead>
               <tr style={{ background: '#f7fafb', color: '#566b78', fontSize: '12px' }}>
-                {['Session ID', 'Started', 'Messages', 'Last message'].map((heading) => (
+                {['Session ID', 'Email', 'Started', 'No. of messages'].map((heading) => (
                   <th
                     key={heading}
                     scope="col"
@@ -112,7 +112,6 @@ export function ChatSessionsPage() {
             <tbody>
               {sessions.map((session) => {
                 const messageCount = session.messages?.length ?? 0;
-                const lastMessage = session.messages?.[messageCount - 1]?.content || 'Empty conversation';
 
                 return (
                   <tr
@@ -139,23 +138,13 @@ export function ChatSessionsPage() {
                       </button>
                     </td>
                     <td style={{ padding: '14px 20px', borderBottom: '1px solid #eef3f6', whiteSpace: 'nowrap' }}>
+                      {session.email || 'Not provided'}
+                    </td>
+                    <td style={{ padding: '14px 20px', borderBottom: '1px solid #eef3f6', whiteSpace: 'nowrap' }}>
                       {session.started_at ? new Date(session.started_at).toLocaleString() : 'Recent'}
                     </td>
                     <td style={{ padding: '14px 20px', borderBottom: '1px solid #eef3f6', whiteSpace: 'nowrap' }}>
                       {messageCount}
-                    </td>
-                    <td
-                      title={lastMessage}
-                      style={{
-                        padding: '14px 20px',
-                        borderBottom: '1px solid #eef3f6',
-                        maxWidth: '360px',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {lastMessage}
                     </td>
                   </tr>
                 );
