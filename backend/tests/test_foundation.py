@@ -70,7 +70,10 @@ def test_envelopes():
 
 @pytest.mark.asyncio
 async def test_pms_client_success():
+    captured_headers = {}
+
     def handler(request: httpx.Request) -> httpx.Response:
+        captured_headers.update(request.headers)
         return httpx.Response(200, json=[{"hotelRoomTypeID": 1, "roomType": "Deluxe"}])
 
     transport = httpx.MockTransport(handler)
@@ -78,6 +81,7 @@ async def test_pms_client_success():
     data = await client.get_json("/api/hotelroomtype/hotel/1")
     assert len(data) == 1
     assert data[0]["roomType"] == "Deluxe"
+    assert captured_headers["authorization"] == "Bearer token"
 
 
 @pytest.mark.asyncio
@@ -106,6 +110,33 @@ async def test_pms_client_errors():
 
 
 @pytest.mark.asyncio
+async def test_pms_wrapped_lists_are_accepted_but_malformed_shapes_are_bad_payload():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "available-rooms" in str(request.url):
+            if request.url.params.get("hotelRoomTypeId") == "7":
+                return httpx.Response(200, json={"items": [{"hotelRoomTypeID": 7}]})
+            return httpx.Response(200, json={"unexpected": []})
+        if "/api/mealplan" in str(request.url):
+            return httpx.Response(200, json={"data": [{"mealPlanID": 1}]})
+        return httpx.Response(200, json={"data": [{"mealPlanID": 1}]})
+
+    client = PmsClient(
+        base_url="https://api.test",
+        access_token="token",
+        transport=httpx.MockTransport(handler),
+    )
+
+    rooms = await client.get_available_rooms(42, 7, "2026-12-04", "2026-12-06")
+    assert rooms == [{"hotelRoomTypeID": 7}]
+
+    with pytest.raises(PmsBadPayload):
+        await client.get_available_rooms(42, 8, "2026-12-04", "2026-12-06")
+
+    meals = await client.get_meal_plans()
+    assert meals == [{"mealPlanID": 1}]
+
+
+@pytest.mark.asyncio
 async def test_state_service_ownership_and_conflict():
     mock_collection = MagicMock()
     mock_db = {"agent_states": mock_collection}
@@ -131,6 +162,48 @@ async def test_state_service_ownership_and_conflict():
             updates={"selected_package_ids": [10]},
             writer_name="upselling",
         )
+
+
+@pytest.mark.asyncio
+async def test_state_update_does_not_clear_selection_when_stay_is_unchanged():
+    existing = {
+        "hotel_id": 1,
+        "session_id": "s1",
+        "version": 2,
+        "shared": {
+            "check_in": "2026-12-04T00:00:00+00:00",
+            "check_out": "2026-12-06T00:00:00+00:00",
+            "adults": 2,
+            "children": 1,
+            "room_type_id": 7,
+            "room_type": "Deluxe",
+        },
+    }
+    collection = MagicMock()
+    collection.find_one = AsyncMock(return_value=dict(existing))
+
+    async def find_one_and_update(query, update, return_document=True):
+        set_fields = update["$set"]
+        assert set_fields["shared.room_type_id"] == 7
+        assert "shared.room_type" not in set_fields
+        return dict(existing)
+
+    collection.find_one_and_update = AsyncMock(side_effect=find_one_and_update)
+    service = StateService(db_client={"agent_states": collection})
+
+    await service.update_shared_state(
+        hotel_id=1,
+        session_id="s1",
+        expected_version=2,
+        updates={
+            "check_in": "2026-12-04",
+            "check_out": "2026-12-06",
+            "adults": 2,
+            "children": 1,
+            "room_type_id": 7,
+        },
+        writer_name="availability_check",
+    )
 
 
 @pytest.mark.asyncio
