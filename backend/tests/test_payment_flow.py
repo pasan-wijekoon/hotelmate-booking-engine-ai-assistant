@@ -6,6 +6,7 @@ from backend.service.payplus_payment_service import PayPlusPaymentService, PayPl
 from backend.service.payment_polling_service import PaymentPollingService
 from backend.service.state_service import StateService
 from backend.tools.default_agent_tools.common import SessionContext
+from backend.tools.default_agent_tools.booking_agent_tools import prepare_booking_summary
 from backend.tools.default_agent_tools.payment_agent_tools import build_tools
 
 
@@ -26,6 +27,8 @@ def fake_mongo_collection():
             "pms_reservation_no": "RES-NO-555",
             "idempotency_key": "idemp-key-123",
             "payment_status": "none",
+            "summary_hash": None,
+            "quote_amount": None,
         },
     }
 
@@ -121,52 +124,81 @@ async def test_payplus_service_create_payment_session():
 
 
 @pytest.mark.asyncio
+async def test_payplus_service_requires_https_checkout_url():
+    mock_pms = AsyncMock()
+    mock_pms.get_json = AsyncMock(return_value=[{"ipgName": "PayPlus", "isIPGActive": True}])
+    mock_pms.post_json = AsyncMock(return_value={
+        "result": "success",
+        "data": {"link": "http://payplus.example/checkout/session-1"},
+    })
+    service = PayPlusPaymentService(pms_client=mock_pms)
+
+    with pytest.raises(PayPlusPaymentError, match="valid checkout URL"):
+        await service.create_payment_session(
+            hotel_id=42,
+            order_id="RES-555",
+            amount="250.00",
+            currency="USD",
+            redirect_url="https://hotelmate.app/return",
+        )
+
+
+@pytest.mark.asyncio
+async def test_payplus_service_rejects_amount_rounding_to_zero():
+    mock_pms = AsyncMock()
+    mock_pms.get_json = AsyncMock(return_value=[{"ipgName": "PayPlus", "isIPGActive": True}])
+    service = PayPlusPaymentService(pms_client=mock_pms)
+
+    with pytest.raises(ValueError, match="at least one cent"):
+        await service.create_payment_session(
+            hotel_id=42,
+            order_id="RES-555",
+            amount="0.004",
+            currency="USD",
+            redirect_url="https://hotelmate.app/return",
+        )
+
+
+@pytest.mark.asyncio
 async def test_payment_polling_service_success(fake_mongo_collection):
     collection, doc = fake_mongo_collection
     state_service = StateService(db_client={"agent_states": collection})
 
-    mock_pms = AsyncMock()
-    mock_pms.get_json = AsyncMock(return_value={"status": "confirmed"})
-    mock_pms.post_json = AsyncMock(return_value={"success": True})
-
-    polling_service = PaymentPollingService(pms_client=mock_pms, state_service=state_service)
-
-    res = await polling_service.poll_and_confirm(
-        hotel_id=42,
-        session_id="test-session-pay-1",
-        order_id="RES-555",
-        idempotency_key="idemp-key-123",
-        max_duration_seconds=10,
-        interval_seconds=1,
+    polling_service = PaymentPollingService(
+        state_service=state_service,
+        status_reader=AsyncMock(return_value={"paymentStatus": "paid"}),
     )
-    assert res["success"] is True
-    assert res["status"] == "booked"
-    assert doc["booking_flow"]["step"] == "booked"
-    assert doc["booking_flow"]["payment_status"] == "paid"
-
-
-@pytest.mark.asyncio
-async def test_payment_polling_service_pms_confirmation_retry_fails(fake_mongo_collection):
-    collection, doc = fake_mongo_collection
-    state_service = StateService(db_client={"agent_states": collection})
-
-    mock_pms = AsyncMock()
-    mock_pms.get_json = AsyncMock(return_value={"status": "paid"})
-    mock_pms.post_json = AsyncMock(side_effect=RuntimeError("PMS confirmation down"))
-
-    polling_service = PaymentPollingService(pms_client=mock_pms, state_service=state_service)
 
     res = await polling_service.poll_and_confirm(
         hotel_id=42,
         session_id="test-session-pay-1",
         order_id="RES-555",
-        idempotency_key="idemp-key-123",
-        max_duration_seconds=10,
-        interval_seconds=1,
+        max_duration_seconds=1,
+        interval_seconds=0,
     )
     assert res["success"] is False
     assert res["status"] == "paid_not_confirmed"
+    assert doc["booking_flow"]["payment_status"] == "paid"
+    assert doc["booking_flow"]["step"] == "paid"
     assert doc["booking_flow"]["recovery_status"] == "paid_not_confirmed"
+
+
+@pytest.mark.asyncio
+async def test_payment_polling_service_does_not_call_unverified_contract(fake_mongo_collection):
+    collection, doc = fake_mongo_collection
+    state_service = StateService(db_client={"agent_states": collection})
+    polling_service = PaymentPollingService(state_service=state_service)
+
+    res = await polling_service.poll_and_confirm(
+        hotel_id=42,
+        session_id="test-session-pay-1",
+        order_id="RES-555",
+        max_duration_seconds=1,
+        interval_seconds=0,
+    )
+    assert res["success"] is False
+    assert res["status"] == "status_unavailable"
+    assert doc["booking_flow"]["payment_status"] == "none"
 
 
 @pytest.mark.asyncio
@@ -191,17 +223,25 @@ async def test_context_bound_payment_link_tool(fake_mongo_collection, monkeypatc
         mock_pms,
     )
 
-    summary = {
-        "hotel_id": 42,
-        "total_amount": "250.00",
-        "currency_code": "USD",
-        "confirmation_token": "token-123",
-    }
+    summary_result = prepare_booking_summary(
+        hotel_id=42,
+        room_type_id=7,
+        rate_plan_id=9,
+        check_in="2027-01-01",
+        check_out="2027-01-03",
+        adults=2,
+        total_amount="250.00",
+        currency_code="USD",
+    )
+    summary = summary_result["summary"]
+    doc["booking_flow"]["summary_hash"] = summary["confirmation_token"]
+    doc["booking_flow"]["quote_amount"] = Decimal("250.00")
     res = await tools["create_payment_link"].fn(
         booking_summary=summary,
-        confirmation_token="token-123",
+        confirmation_token=summary["confirmation_token"],
     )
     assert res["success"] is True
     assert res["data"]["payment_url"] == "https://payplus.example/checkout/session-99"
     assert res["data"]["status"] == "pending"
+    assert res["data"]["tracking_status"] == "unavailable"
     assert doc["booking_flow"]["payment_status"] == "pending"
