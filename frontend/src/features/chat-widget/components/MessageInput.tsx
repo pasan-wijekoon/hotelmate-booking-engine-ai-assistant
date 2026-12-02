@@ -73,6 +73,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
           className={`cw-send ${isBusy ? 'stop' : ''}`}
           type="submit"
           aria-label={isBusy ? 'Stop response' : 'Send message'}
+          data-tooltip={isBusy ? 'Stop response' : 'Send message'}
           disabled={!isBusy && !value.trim()}
         >
           {isBusy ? (
