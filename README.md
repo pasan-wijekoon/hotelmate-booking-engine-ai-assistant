@@ -121,11 +121,14 @@ HotelMate_PMS_BASE_URL=https://api.hotelmate.example.com
 HotelMate_PMS_ACCESS_TOKEN=your_hotelmate_pms_token
 
 # Observability
+LANGFUSE_ENABLED=true
 LANGFUSE_PUBLIC_KEY=your_langfuse_public_key
 LANGFUSE_SECRET_KEY=your_langfuse_secret_key
-LANGFUSE_HOST=http://localhost:3000
-
+LANGFUSE_BASE_URL=https://cloud.langfuse.com
 ```
+
+Langfuse tracing is disabled by default; set `LANGFUSE_ENABLED=true` and provide
+both keys to enable it. Inputs and outputs are sanitized before export.
 
 The Payment agent currently creates hosted PayPlus sessions through
 `POST /api/payplus/payment-session`. It does not accept card details, process
