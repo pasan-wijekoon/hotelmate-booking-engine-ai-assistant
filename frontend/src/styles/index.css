@@ -9,3 +9,9 @@ body {
 body p {
   max-width: 56ch;
 }
+.payment-return-page {
+  max-width: 640px;
+  margin: 15vh auto;
+  padding: 24px;
+  font-family: system-ui, sans-serif;
+}

@@ -7,6 +7,9 @@ export interface ChatMessage {
   t: number;
   greet?: boolean;
   tag?: 'Stopped' | 'Interrupted' | string;
+  paymentUrl?: string;
+  paymentStatus?: 'pending';
+  paymentTrackingStatus?: 'started' | 'unavailable';
 }
 
 export interface ChatSession {

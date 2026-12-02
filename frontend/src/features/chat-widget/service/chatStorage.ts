@@ -59,7 +59,12 @@ export const loadChatData = (storeKey: string = DEFAULT_CONFIG.storeKey): ChatSt
 
 export const saveChatData = (data: ChatStorageData, storeKey: string = DEFAULT_CONFIG.storeKey): void => {
   try {
-    localStorage.setItem(storeKey, JSON.stringify(data));
+    localStorage.setItem(storeKey, JSON.stringify(
+      data,
+      (key, value) => ['paymentUrl', 'paymentStatus', 'paymentTrackingStatus'].includes(key)
+        ? undefined
+        : value
+    ));
   } catch (err) {
     console.error('Failed to save chat data to localStorage', err);
   }

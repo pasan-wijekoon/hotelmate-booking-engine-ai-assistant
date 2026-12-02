@@ -11,7 +11,7 @@ const STREAM_TOTAL_TIMEOUT_MS = 90_000;
 export interface SSEStreamCallbacks {
   onStatus?: (label: string) => void;
   onReplyChunk?: (chunk: string) => void;
-  onUIEvent?: (payload: any) => void;
+  onUIEvent?: (payload: unknown) => void;
   onError?: (err: { code?: string; message: string }) => void;
   onDone?: () => void;
 }

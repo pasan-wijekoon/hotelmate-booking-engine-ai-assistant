@@ -4,11 +4,8 @@ import { DEFAULT_CONFIG } from '../types/chat';
 import { loadChatData, saveChatData, createNewSession } from '../service/chatStorage';
 import { streamChatReply } from '../service/chatStreamService';
 import { generateId, autoGenerateTitle } from '../utils/formatters';
-import {
-  createSessionOnBackend,
-  syncSessionToBackend,
-  deleteSessionFromBackend,
-} from '../service/chatSessionSyncService';
+import { getSecurePaymentUrl } from '../utils/payment';
+import { deleteSessionFromBackend } from '../service/chatSessionSyncService';
 
 interface UseChatOptions {
   config?: ChatConfig;
@@ -54,15 +51,6 @@ export const useChat = ({
     }));
   }, [activeSession, config.greeting]);
 
-  // Synchronize initial active session to backend once on startup if present
-  const hasInitializedRef = useRef(false);
-  useEffect(() => {
-    if (!hasInitializedRef.current && activeSession) {
-      hasInitializedRef.current = true;
-      syncSessionToBackend(config.hotelId, activeSession);
-    }
-  }, [activeSession, config.hotelId]);
-
   const updateActiveSession = useCallback(
     (updater: (session: ChatSession) => ChatSession) => {
       setData(prev => {
@@ -94,7 +82,7 @@ export const useChat = ({
     [isBusy]
   );
 
-  const createNewChat = useCallback(() => {
+  const createNewChat = useCallback(async () => {
     if (isBusy) return;
     // If the active chat has no user messages yet, just keep it
     if (!messages.some(m => m.role === 'user')) {
@@ -105,8 +93,6 @@ export const useChat = ({
       active: newSession.id,
       sessions: [newSession, ...prev.sessions]
     }));
-    // Sync new session to database
-    createSessionOnBackend(config.hotelId, newSession);
   }, [isBusy, messages, config.greeting, config.hotelId]);
 
 
@@ -200,6 +186,19 @@ export const useChat = ({
           {
             onReplyChunk: (chunk: string) => {
               liveMessage.text += chunk;
+              setStreamingMessage({ ...liveMessage });
+            },
+            onUIEvent: (payload: unknown) => {
+              if (!payload || typeof payload !== 'object') return;
+              const event = payload as Record<string, unknown>;
+              if (event.type !== 'hotelmate.payment.link' || event.status !== 'pending') return;
+              const paymentUrl = getSecurePaymentUrl(event.payment_url);
+              if (!paymentUrl) return;
+              liveMessage.paymentUrl = paymentUrl;
+              liveMessage.paymentStatus = 'pending';
+              liveMessage.paymentTrackingStatus = (
+                event.tracking_status === 'started' ? 'started' : 'unavailable'
+              );
               setStreamingMessage({ ...liveMessage });
             },
             onError: (err) => {

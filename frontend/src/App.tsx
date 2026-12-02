@@ -22,6 +22,19 @@ function ProtectedControlPanel() {
     : <Navigate to="/control-panel" replace />;
 }
 
+function PaymentReturnPage() {
+  return (
+    <main className="payment-return-page">
+      <h1>Payment status is pending</h1>
+      <p>
+        This return page cannot confirm whether payment was completed. Please check your
+        HotelMate chat for an update or contact the hotel.
+      </p>
+      <a href="/">Return to HotelMate</a>
+    </main>
+  );
+}
+
 function App() {
   return (
     <BrowserRouter>
@@ -38,6 +51,7 @@ function App() {
             </div>
           }
         />
+        <Route path="/payment/return" element={<PaymentReturnPage />} />
         <Route path="/control-panel" element={<LoginPage />} />
         <Route path="/control-panel" element={<ProtectedControlPanel />}>
           <Route path="dashboard" element={<DashboardPage />} />

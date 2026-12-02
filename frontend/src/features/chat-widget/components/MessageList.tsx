@@ -3,6 +3,7 @@ import type { ChatMessage } from '../types/chat';
 import { QuickChips } from './QuickChips';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { formatTime } from '../utils/formatters';
+import { getSecurePaymentUrl } from '../utils/payment';
 
 interface MessageListProps {
   messages: ChatMessage[];
@@ -11,6 +12,32 @@ interface MessageListProps {
   onSelectChip: (chip: string) => void;
   inputRef?: React.RefObject<HTMLTextAreaElement | null>;
 }
+
+const PaymentAction: React.FC<{
+  paymentUrl?: string;
+  trackingStatus?: 'started' | 'unavailable';
+}> = ({ paymentUrl, trackingStatus = 'unavailable' }) => {
+  const secureUrl = getSecurePaymentUrl(paymentUrl);
+  if (!secureUrl) return null;
+
+  return (
+    <>
+      <a
+        className="cw-payment-link"
+        href={secureUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Continue to secure payment
+      </a>
+      <p className="cw-payment-status" role="status">
+        {trackingStatus === 'started'
+          ? 'Payment status: pending verification by HotelMate.'
+          : 'Payment status: pending. Contact the hotel to confirm after payment.'}
+      </p>
+    </>
+  );
+};
 
 export const MessageList: React.FC<MessageListProps> = ({
   messages,
@@ -183,7 +210,13 @@ export const MessageList: React.FC<MessageListProps> = ({
           <div key={m.id} className={`cw-msg ${m.role}`}>
             <div className="cw-bub">
               {m.role === 'bot' ? (
-                <MarkdownRenderer content={m.text} />
+                <>
+                  <MarkdownRenderer content={m.text} />
+                  <PaymentAction
+                    paymentUrl={m.paymentUrl}
+                    trackingStatus={m.paymentTrackingStatus}
+                  />
+                </>
               ) : (
                 m.text
               )}
@@ -202,6 +235,10 @@ export const MessageList: React.FC<MessageListProps> = ({
               <div className="cw-msg bot">
                 <div className="cw-bub">
                   <MarkdownRenderer content={streamingMessage.text} />
+                  <PaymentAction
+                    paymentUrl={streamingMessage.paymentUrl}
+                    trackingStatus={streamingMessage.paymentTrackingStatus}
+                  />
                 </div>
               </div>
             ) : (
