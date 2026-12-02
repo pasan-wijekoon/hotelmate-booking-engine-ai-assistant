@@ -3,10 +3,10 @@ import type { ChatMessage } from '../types/chat';
 import type { ChatSession } from '../types/chat';
 const BACKEND_BASE = BACKEND_API_BASE_URL;
 
-export async function submitSessionRating(hotelId: number, sessionId: string, rating: number): Promise<void> {
+export async function submitSessionRating(hotelId: number, sessionId: string, rating: number, ratingComment: string): Promise<void> {
   const res = await fetch(`${BACKEND_BASE}/api/chat-sessions/${encodeURIComponent(sessionId)}/rating`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ hotel_id: hotelId, rating }),
+    body: JSON.stringify({ hotel_id: hotelId, rating, rating_comment: ratingComment.trim() || null }),
   });
   if (!res.ok) throw new Error(res.status === 409 ? 'This chat has already been rated.' : 'Could not submit rating.');
 }

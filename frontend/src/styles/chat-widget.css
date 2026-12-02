@@ -964,6 +964,9 @@
 .cw .cw-rating-stars button:hover { transform: scale(1.14); }
 .cw .cw-rating .cw-mact { justify-content: center; }
 .cw-rating .cw-err { color: var(--danger-color); }
+.cw-rating-comment-label { display: block; margin: 0 0 6px; text-align: left; font-size: 13px; font-weight: 600; }
+.cw-rating-comment { box-sizing: border-box; width: 100%; min-height: 88px; margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface-color); color: var(--text-color); font: inherit; resize: vertical; }
+.cw-rating-comment::placeholder { color: var(--placeholder-color); }
 
 .cw .cw-mact button {
   padding: 9px 14px;

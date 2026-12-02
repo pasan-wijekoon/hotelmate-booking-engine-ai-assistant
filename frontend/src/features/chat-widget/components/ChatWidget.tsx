@@ -41,6 +41,7 @@ export const ChatWidget: React.FC = () => {
   const [exportError, setExportError] = useState('');
   const [ratingOpen, setRatingOpen] = useState(false);
   const [rating, setRating] = useState(0);
+  const [ratingComment, setRatingComment] = useState('');
   const [rated, setRated] = useState(false);
   const [ratedSessionId, setRatedSessionId] = useState<string | null>(null);
   const [ratingError, setRatingError] = useState('');
@@ -224,7 +225,7 @@ export const ChatWidget: React.FC = () => {
 
   const handleRatingSubmit = async () => {
     if (!activeSessionId || rating < 1 || ratedSessionId === activeSessionId) return;
-    try { await submitSessionRating(chatConfig.hotelId, activeSessionId, rating); setRated(true); setRatedSessionId(activeSessionId); setRatingOpen(false); }
+    try { await submitSessionRating(chatConfig.hotelId, activeSessionId, rating, ratingComment); setRated(true); setRatedSessionId(activeSessionId); setRatingOpen(false); }
     catch (error) { setRatingError(error instanceof Error ? error.message : 'Could not submit rating.'); }
   };
 
@@ -341,9 +342,9 @@ export const ChatWidget: React.FC = () => {
           onChangeEmail={handleChangeActiveEmail}
           onToggleSound={toggleSound}
           onDeleteCurrentChat={handleDeleteCurrentChat}
-          onRateChat={() => { setRatingError(''); setRatingOpen(true); }}
+          onRateChat={() => { setRatingError(''); setRatingComment(''); setRatingOpen(true); }}
         />
-        {ratingOpen && <div className="cw-modal" onMouseDown={e => { if (e.target === e.currentTarget) setRatingOpen(false); }}><div className="cw-card cw-rating" role="dialog" aria-modal="true" aria-labelledby="cwRatingTitle"><h2 id="cwRatingTitle">Rate this chat</h2><p>How was your experience?</p><div className="cw-rating-stars" role="group" aria-label="Choose a rating from one to five stars">{[1,2,3,4,5].map(star => <button key={star} type="button" aria-label={`${star} star${star > 1 ? 's' : ''}`} aria-pressed={rating === star} onClick={() => setRating(star)}>{star <= rating ? '★' : '☆'}</button>)}</div>{ratingError && <p className="cw-err" role="alert">{ratingError}</p>}<div className="cw-mact"><button type="button" onClick={() => setRatingOpen(false)}>Cancel</button><button type="button" className="cw-solid" disabled={!rating} onClick={() => void handleRatingSubmit()}>Submit rating</button></div></div></div>}
+        {ratingOpen && <div className="cw-modal" onMouseDown={e => { if (e.target === e.currentTarget) setRatingOpen(false); }}><div className="cw-card cw-rating" role="dialog" aria-modal="true" aria-labelledby="cwRatingTitle"><h2 id="cwRatingTitle">Rate this chat</h2><p>How was your experience?</p><div className="cw-rating-stars" role="group" aria-label="Choose a rating from one to five stars">{[1,2,3,4,5].map(star => <button key={star} type="button" aria-label={`${star} star${star > 1 ? 's' : ''}`} aria-pressed={rating === star} onClick={() => setRating(star)}>{star <= rating ? '★' : '☆'}</button>)}</div><label className="cw-rating-comment-label" htmlFor="cwRatingComment">Additional comments (optional)</label><textarea id="cwRatingComment" className="cw-rating-comment" value={ratingComment} onChange={e => setRatingComment(e.target.value)} maxLength={2000} rows={4} placeholder="Tell us more about your experience" />{ratingError && <p className="cw-err" role="alert">{ratingError}</p>}<div className="cw-mact"><button type="button" onClick={() => setRatingOpen(false)}>Cancel</button><button type="button" className="cw-solid" disabled={!rating} onClick={() => void handleRatingSubmit()}>Submit rating</button></div></div></div>}
         {rated && ratedSessionId === activeSessionId && <span aria-live="polite">Thanks for rating this chat.</span>}
         {exportError && <p className="cw-err" role="alert">{exportError}</p>}
         {configError && <p className="cw-err" role="alert">{configError}</p>}
