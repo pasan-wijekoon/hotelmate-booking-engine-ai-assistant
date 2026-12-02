@@ -1,4 +1,4 @@
-import { BACKEND_API_BASE_URL } from '../config/backendApi';
+import { BACKEND_API_BASE_URL } from '../../../config/backendApi';
 
 export interface WidgetConfig {
   hotel_name: string;

@@ -16,8 +16,8 @@ import { loadChatEmail, saveChatEmail } from '../service/chatStorage';
 import {
   DEFAULT_WIDGET_CONFIG,
   getPublicWidgetConfig,
-} from '../../../services/widgetConfigService';
-import type { WidgetConfig } from '../../../services/widgetConfigService';
+} from '../../control-panel/service/widgetConfigService';
+import type { WidgetConfig } from '../../control-panel/service/widgetConfigService';
 import { generateTranscriptText, exportChatAsTxt, maskCardNumbers } from '../utils/formatters';
 import '../../../styles/chat-widget.css';
 import { submitSessionRating } from '../service/chatSessionSyncService';
