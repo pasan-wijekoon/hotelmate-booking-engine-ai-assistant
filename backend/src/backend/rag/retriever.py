@@ -7,7 +7,7 @@ Enforces hotel_id and language metadata filtering.
 from typing import Any
 import math
 import re
-import chromadb
+import time
 import httpx
 
 from backend.config import (
@@ -95,9 +95,21 @@ async def _embed_query(query: str) -> list[float]:
         return []
 
 
+_CHROMA_CLIENT_TTL_SECONDS = 30.0
+_chroma_client: Any = None
+_chroma_client_created = 0.0
+
+
 def _chroma_collection():
-    client = chromadb.PersistentClient(path=str(HOTEL_INFORMATION_VECTOR_DIR))
-    return client.get_or_create_collection(
+    """Return the hotel-information collection, loading ChromaDB only when needed."""
+    global _chroma_client, _chroma_client_created
+    now = time.monotonic()
+    if _chroma_client is None or now - _chroma_client_created > _CHROMA_CLIENT_TTL_SECONDS:
+        import chromadb
+
+        _chroma_client = chromadb.PersistentClient(path=str(HOTEL_INFORMATION_VECTOR_DIR))
+        _chroma_client_created = now
+    return _chroma_client.get_or_create_collection(
         name=COLLECTION_NAME,
         metadata={"hnsw:space": "cosine"},
     )

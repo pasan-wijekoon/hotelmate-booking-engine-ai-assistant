@@ -3,7 +3,9 @@ Centralized PMS HTTP client for HotelMate PMS API.
 Consumes endpoints documented in swagger.json with typed error handling and consistent headers.
 """
 
+import asyncio
 import logging
+import time
 from typing import Any, Mapping
 
 import httpx
@@ -11,6 +13,9 @@ import httpx
 from backend.config import PMS_ACCESS_TOKEN, PMS_API_BASE_URL
 
 logger = logging.getLogger(__name__)
+
+# Room types and meal plans change rarely; a short cache avoids refetching them on every turn.
+_STATIC_DATA_TTL_SECONDS = 60.0
 
 _LIST_WRAPPER_KEYS = ("items", "data", "result", "results", "value", "$values")
 
@@ -25,6 +30,17 @@ def _as_list(payload: Any) -> list[dict[str, Any]]:
                 return payload[key]
         logger.warning("PMS returned an object instead of a list (keys=%s).", sorted(payload)[:10])
     return []
+
+
+def _as_list_strict(payload: Any) -> list[dict[str, Any]]:
+    """Unwrap list responses without turning malformed payloads into business answers."""
+    if isinstance(payload, list):
+        return payload
+    if isinstance(payload, dict):
+        for key in _LIST_WRAPPER_KEYS:
+            if isinstance(payload.get(key), list):
+                return payload[key]
+    raise PmsBadPayload()
 
 
 class PmsError(RuntimeError):
@@ -73,6 +89,40 @@ class PmsClient:
         self.access_token = (access_token or PMS_ACCESS_TOKEN or "").strip()
         self.timeout = timeout
         self.transport = transport
+        self._client: httpx.AsyncClient | None = None
+        self._client_loop: asyncio.AbstractEventLoop | None = None
+        self._cache: dict[Any, tuple[float, Any]] = {}
+
+    def _http_client(self) -> httpx.AsyncClient:
+        """Reuse one keep-alive client so each PMS call skips the TCP/TLS handshake.
+
+        A client is bound to the event loop it was created on, so a new one is created if
+        the loop changed (e.g. separate test loops).
+        """
+        loop = asyncio.get_running_loop()
+        if self._client is None or self._client.is_closed or self._client_loop is not loop:
+            self._client = httpx.AsyncClient(
+                timeout=httpx.Timeout(self.timeout, connect=min(5.0, self.timeout)),
+                transport=self.transport,
+                limits=httpx.Limits(max_connections=20, max_keepalive_connections=10, keepalive_expiry=30.0),
+            )
+            self._client_loop = loop
+        return self._client
+
+    async def aclose(self) -> None:
+        if self._client is not None and not self._client.is_closed:
+            await self._client.aclose()
+        self._client = None
+
+    def _cached(self, key: Any, ttl: float) -> Any | None:
+        entry = self._cache.get(key)
+        if entry is not None and entry[0] > time.monotonic():
+            return entry[1]
+        return None
+
+    def _store(self, key: Any, ttl: float, value: Any) -> Any:
+        self._cache[key] = (time.monotonic() + ttl, value)
+        return value
 
     def _headers(self) -> dict[str, str]:
         if not self.base_url:
@@ -92,8 +142,8 @@ class PmsClient:
         url = f"{self.base_url}{path}" if path.startswith("/") else f"{self.base_url}/{path}"
         headers = self._headers()
         try:
-            async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
-                response = await client.get(url, headers=headers, params=params)
+            client = self._http_client()
+            response = await client.get(url, headers=headers, params=params)
         except httpx.TimeoutException as exc:
             raise PmsTimeout() from exc
         except httpx.RequestError as exc:
@@ -117,8 +167,8 @@ class PmsClient:
         headers = self._headers()
         headers["Content-Type"] = "application/json"
         try:
-            async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
-                response = await client.post(url, headers=headers, json=json_data, params=params)
+            client = self._http_client()
+            response = await client.post(url, headers=headers, json=json_data, params=params)
         except httpx.TimeoutException as exc:
             raise PmsTimeout() from exc
         except httpx.RequestError as exc:
@@ -144,8 +194,8 @@ class PmsClient:
         headers = self._headers()
         headers["Content-Type"] = "application/json"
         try:
-            async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
-                response = await client.patch(url, headers=headers, json=json_data, params=params)
+            client = self._http_client()
+            response = await client.patch(url, headers=headers, json=json_data, params=params)
         except httpx.TimeoutException as exc:
             raise PmsTimeout() from exc
         except httpx.RequestError as exc:
@@ -171,8 +221,8 @@ class PmsClient:
         headers = self._headers()
         headers["Content-Type"] = "application/json"
         try:
-            async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
-                response = await client.put(url, headers=headers, json=json_data, params=params)
+            client = self._http_client()
+            response = await client.put(url, headers=headers, json=json_data, params=params)
         except httpx.TimeoutException as exc:
             raise PmsTimeout() from exc
         except httpx.RequestError as exc:
@@ -202,17 +252,22 @@ class PmsClient:
         When the unfiltered call returns nothing, retry with the documented isCmActive
         query flag (true, then false) in case the PMS applies a default filter.
         """
+        cache_key = ("room_types", hotel_id, is_cm_active)
+        cached = self._cached(cache_key, _STATIC_DATA_TTL_SECONDS)
+        if cached is not None:
+            return cached
         path = f"/api/hotelroomtype/hotel/{hotel_id}"
         if is_cm_active is not None:
-            return _as_list(await self.get_json(path, params={"isCmActive": str(is_cm_active).lower()}))
+            rooms = _as_list(await self.get_json(path, params={"isCmActive": str(is_cm_active).lower()}))
+            return self._store(cache_key, _STATIC_DATA_TTL_SECONDS, rooms) if rooms else rooms
         rooms = _as_list(await self.get_json(path))
         if rooms:
-            return rooms
+            return self._store(cache_key, _STATIC_DATA_TTL_SECONDS, rooms)
         for flag in (True, False):
             rooms = _as_list(await self.get_json(path, params={"isCmActive": str(flag).lower()}))
             if rooms:
                 logger.info("Hotel %s room types only returned with isCmActive=%s.", hotel_id, flag)
-                return rooms
+                return self._store(cache_key, _STATIC_DATA_TTL_SECONDS, rooms)
         logger.warning("PMS returned no room types for hotel %s (also tried isCmActive=true/false).", hotel_id)
         return []
 
@@ -231,7 +286,65 @@ class PmsClient:
         if currency_code:
             params["currencyCode"] = currency_code
         res = await self.get_json(f"/api/hotelrateplans/availability/{hotel_id}", params=params)
-        return _as_list(res)
+        room_rows = _as_list(res)
+
+        flat_rows: list[dict[str, Any]] = []
+        for room_row in room_rows:
+            hotel_rates = room_row.get("hotelRates")
+            if not isinstance(hotel_rates, list):
+                continue
+            for rate_row in hotel_rates:
+                if not isinstance(rate_row, dict):
+                    continue
+                flat = dict(rate_row)
+                for key in (
+                    "roomTypeId",
+                    "roomType",
+                    "mealPlan",
+                    "mealPlanId",
+                    "title",
+                    "roomCmId",
+                    "roomCount",
+                ):
+                    if key in room_row:
+                        flat.setdefault(key, room_row[key])
+                flat_rows.append(flat)
+
+        if flat_rows:
+            try:
+                plans = await self.get_hotel_rate_plans(hotel_id)
+            except PmsError:
+                plans = []
+            title_by_id: dict[int, str] = {}
+            meal_by_id: dict[int, int] = {}
+            for plan in plans:
+                plan_id = plan.get("hotelRatePlanID", plan.get("ratePlanID", plan.get("ratePlanId")))
+                title = plan.get("title") or plan.get("ratePlan") or plan.get("ratePlanName") or plan.get("name")
+                meal_id = plan.get("mealPlanID", plan.get("mealPlanId"))
+                if isinstance(plan_id, int) and not isinstance(plan_id, bool):
+                    if isinstance(title, str) and title.strip():
+                        title_by_id[plan_id] = title.strip()
+                    if isinstance(meal_id, int) and not isinstance(meal_id, bool):
+                        meal_by_id[plan_id] = meal_id
+            for row in flat_rows:
+                plan_id = row.get("hotelRatePlanID", row.get("ratePlanID", row.get("ratePlanId")))
+                if isinstance(plan_id, int) and plan_id in title_by_id:
+                    row.setdefault("title", title_by_id[plan_id])
+                    row.setdefault("ratePlanName", title_by_id[plan_id])
+                if isinstance(plan_id, int) and plan_id in meal_by_id:
+                    row.setdefault("mealPlanId", meal_by_id[plan_id])
+
+        return flat_rows
+
+    async def get_hotel_rate_plans(self, hotel_id: int) -> list[dict[str, Any]]:
+        """GET /api/hotelrateplans/hotel/{hotelId}"""
+        key = ("hotel_rate_plans", hotel_id)
+        cached = self._cached(key, _STATIC_DATA_TTL_SECONDS)
+        if cached is not None:
+            return cached
+        res = await self.get_json(f"/api/hotelrateplans/hotel/{hotel_id}")
+        plans = _as_list_strict(res)
+        return self._store(key, _STATIC_DATA_TTL_SECONDS, plans) if plans else plans
 
     async def get_available_rooms(
         self,
@@ -248,7 +361,7 @@ class PmsClient:
             "checkOutDate": check_out,
         }
         res = await self.get_json("/api/roomtype/available-rooms", params=params)
-        return res if isinstance(res, list) else []
+        return _as_list_strict(res)
 
     async def get_hotel_meal_allocations(self, hotel_id: int) -> list[dict[str, Any]]:
         """GET /api/hotelmealallocation/by-hotel/{hotelId}"""
@@ -261,8 +374,12 @@ class PmsClient:
 
     async def get_meal_plans(self) -> list[dict[str, Any]]:
         """GET /api/mealplan"""
+        cached = self._cached("meal_plans", _STATIC_DATA_TTL_SECONDS)
+        if cached is not None:
+            return cached
         res = await self.get_json("/api/mealplan")
-        return res if isinstance(res, list) else []
+        plans = _as_list_strict(res)
+        return self._store("meal_plans", _STATIC_DATA_TTL_SECONDS, plans) if plans else plans
 
     async def get_meal_plan_detail(self, meal_plan_id: int) -> dict[str, Any]:
         """GET /api/mealplan/{mealPlanId}"""
@@ -297,11 +414,6 @@ class PmsClient:
                     return res[key]
             return [res]
         return []
-
-    async def create_payplus_session(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """POST /api/payplus/payment-session"""
-        res = await self.post_json("/api/payplus/payment-session", json_data=payload)
-        return res if isinstance(res, dict) else {}
 
     async def update_reservation_status(self, reservation_id: int, status: str) -> dict[str, Any]:
         """PATCH /api/reservation/{reservationId}/status"""
