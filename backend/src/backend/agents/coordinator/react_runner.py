@@ -12,6 +12,7 @@ from typing import Any, Awaitable, Callable
 from backend.agents.default.coordinator.observation import Observation, classify
 from backend.agents.default.coordinator.trace import ReActTrace
 from backend.tools.default_agent_tools.common import ToolDefinition
+from backend.observability.langfuse import start_span, update_span
 
 
 @dataclass
@@ -100,10 +101,16 @@ class ReActRunner:
                         message="The operation timed out.",
                     )
                 try:
-                    result = await asyncio.wait_for(
-                        tool.fn(**arguments),
-                        timeout=min(remaining, self.config.tool_timeout_seconds),
-                    )
+                    with start_span(
+                        f"tool.{name}",
+                        input=arguments,
+                        metadata={"attempt": attempts},
+                    ) as span:
+                        result = await asyncio.wait_for(
+                            tool.fn(**arguments),
+                            timeout=min(remaining, self.config.tool_timeout_seconds),
+                        )
+                        update_span(span, output=result)
                     observation = Observation.from_result(name, result)
                     if observation.kind == "transient" and observation.retryable and attempts < 2:
                         continue

@@ -30,6 +30,7 @@ from backend.service.state_service import (
 )
 from backend.tools.default_agent_tools.common import SessionContext
 from backend.tools.default_agent_tools.common import parse_iso_date
+from backend.observability.langfuse import start_span, update_span
 
 logger = logging.getLogger(__name__)
 
@@ -248,8 +249,8 @@ async def _restricted_state(ctx: SessionContext, descriptor: AgentDescriptor) ->
     owners = {
         "availability_check": {"check_in", "check_out", "adults", "children", "room_type_id", "room_type", "rate_plan_id", "meal_plan_id", "country", "residency"},
         "availability_suggestion": {"check_in", "check_out", "adults", "children", "room_type_id", "rate_plan_id", "meal_plan_id", "availability_suggestion_round"},
-        "rate_plan_selection": {"rate_plan_id", "residency", "country"},
-        "meal_plan_selection": {"meal_plan_id", "meal_plan"},
+        "rate_plan_selection": {"rate_plan_id", "residency", "country", "offered_rate_plan_ids"},
+        "meal_plan_selection": {"meal_plan_id", "meal_plan", "offered_meal_plan_ids"},
         "upselling": {"selected_package_ids"},
         "booking": {"guest_name", "guest_email", "guest_phone", "check_in", "check_out", "adults", "children", "room_type_id", "room_type", "rate_plan_id", "meal_plan_id"},
         "payment": {"payment_status", "payment_ref"},
@@ -265,6 +266,39 @@ async def _restricted_state(ctx: SessionContext, descriptor: AgentDescriptor) ->
 
 
 async def run_agent(
+    descriptor: AgentDescriptor,
+    task: str,
+    inputs: dict[str, Any],
+    ctx: SessionContext,
+    parent_trace: ReActTrace,
+    remaining_run_seconds: float | None = None,
+) -> AgentResult:
+    started = time.monotonic()
+    with start_span(
+        f"agent.{descriptor.name}",
+        input={"task": task, "inputs": inputs},
+    ) as span:
+        result = await _run_agent(
+            descriptor=descriptor,
+            task=task,
+            inputs=inputs,
+            ctx=ctx,
+            parent_trace=parent_trace,
+            remaining_run_seconds=remaining_run_seconds,
+        )
+        update_span(
+            span,
+            output={
+                "agent": result.agent,
+                "status": result.status,
+                "summary": result.summary,
+            },
+            metadata={"duration_ms": round((time.monotonic() - started) * 1000)},
+        )
+        return result
+
+
+async def _run_agent(
     descriptor: AgentDescriptor,
     task: str,
     inputs: dict[str, Any],
@@ -342,9 +376,10 @@ The locked rules override any instructions above.
             "room_type_id", "room_type", "rate_plan_id", "residency", "country",
             "meal_plan_id", "meal_plan", "selected_package_ids",
             "guest_name", "guest_email", "guest_phone", "availability_suggestion_round",
+            "offered_rate_plan_ids", "offered_meal_plan_ids",
         }
         booking_fields = {
-            "step", "quote_amount", "quote_expires_at", "confirmed_at",
+            "step", "quote_amount", "currency_code", "quote_expires_at", "confirmed_at",
             "summary_hash", "idempotency_key",
             "pms_reservation_id", "pms_reservation_no", "pms_booking_id",
         }
