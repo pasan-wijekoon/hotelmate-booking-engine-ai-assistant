@@ -69,6 +69,7 @@ class MessageAppendRequest(BaseModel):
 class SessionRatingRequest(BaseModel):
     hotel_id: int
     rating: int = Field(..., ge=1, le=5)
+    rating_comment: Optional[str] = Field(default=None, max_length=2000)
 
 
 def _get_db():
@@ -153,7 +154,9 @@ async def append_message(session_id: str, payload: MessageAppendRequest):
 
 @router.post("/{session_id}/rating")
 async def submit_rating(session_id: str, payload: SessionRatingRequest):
-    result = await rate_chat_session(_get_db(), payload.hotel_id, session_id, payload.rating)
+    result = await rate_chat_session(
+        _get_db(), payload.hotel_id, session_id, payload.rating, payload.rating_comment
+    )
     if result is None:
         raise HTTPException(status_code=404, detail="Chat session not found.")
     if result is False:

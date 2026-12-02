@@ -155,10 +155,13 @@ async def delete_chat_session(
     return True
 
 
-async def rate_chat_session(db: object, hotel_id: int, session_id: str, rating: int):
+async def rate_chat_session(
+    db: object, hotel_id: int, session_id: str, rating: int, rating_comment: str | None = None
+):
     doc = await ChatSessionDocument.find_one({"hotel_id": hotel_id, "session_id": session_id, "rating": None})
     if doc is not None:
         doc.rating = rating
+        doc.rating_comment = rating_comment.strip() if rating_comment and rating_comment.strip() else None
         doc.rated_at = datetime.now(timezone.utc)
         await doc.save()
         return await get_chat_session_by_id(db, hotel_id, session_id)
