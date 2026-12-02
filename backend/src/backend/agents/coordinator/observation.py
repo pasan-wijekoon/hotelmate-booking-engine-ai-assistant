@@ -158,7 +158,7 @@ def classify(error: Any) -> tuple[ErrorKind, bool, str]:
         return "validation", False, f"Ask the guest to correct the input: {message}."
     if isinstance(error, dict) and code in ("validation_error", "bad_input"):
         return "validation", False, f"Ask the guest to correct the input: {message}."
-    if any(term in lowered for term in ("must be confirmed", "must be explicitly", "before payment", "booking must")):
+    if any(term in lowered for term in ("must be confirmed", "must be explicitly", "booking must")):
         return "business_rule", False, message
     if "timeout" in lowered or "temporarily unavailable" in lowered or "network error" in lowered:
         return (

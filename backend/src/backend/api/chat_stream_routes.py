@@ -71,6 +71,7 @@ async def chat_stream_endpoint(payload: StreamChatRequest, request: Request) -> 
             completed = False
             cleanup_needed = False
             run_id = uuid.uuid4().hex
+            reply_chunk_seen = False
             # 1. Append user message to database
             db = db_manager.db
             if db is not None:
@@ -120,15 +121,18 @@ async def chat_stream_endpoint(payload: StreamChatRequest, request: Request) -> 
                     ev_type = event.get("type")
                     if ev_type == "status":
                         yield f"event: status\ndata: {json.dumps({'label': event.get('label')})}\n\n"
+                    elif ev_type == "reply":
+                        reply_chunk_seen = True
+                        yield f"event: reply\ndata: {json.dumps({'text': event.get('text', '')})}\n\n"
                     elif ev_type == "ui":
                         yield f"event: ui\ndata: {json.dumps(event.get('payload', {}))}\n\n"
                     elif ev_type == "final":
                         text = event.get("text", "")
                         full_reply_text = text
-                        # Stream checked reply in small readable chunks
-                        chunk_size = 20
-                        for i in range(0, len(text), chunk_size):
-                            yield f"event: reply\ndata: {json.dumps({'text': text[i:i+chunk_size]})}\n\n"
+                        if not reply_chunk_seen:
+                            chunk_size = 20
+                            for i in range(0, len(text), chunk_size):
+                                yield f"event: reply\ndata: {json.dumps({'text': text[i:i+chunk_size]})}\n\n"
                     elif ev_type == "done":
                         completed = True
                         yield f"event: done\ndata: {json.dumps({'status': 'complete'})}\n\n"

@@ -3,6 +3,7 @@ import re
 
 DEFAULT_AGENT_NAMES = (
     "availability_check",
+    "availability_suggestion",
     "rate_plan_selection",
     "meal_plan_selection",
     "upselling",

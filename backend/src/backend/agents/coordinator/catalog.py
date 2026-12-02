@@ -18,25 +18,35 @@ import logging
 from typing import Any
 
 from backend.agents.default.Availability_Check_agent import (
+    AVAILABILITY_CHECK_AGENT_DESCRIPTION,
     AVAILABILITY_CHECK_AGENT_INSTRUCTIONS,
+)
+from backend.agents.default.Availability_Suggestion_agent import (
+    AVAILABILITY_SUGGESTION_AGENT_DESCRIPTION,
+    AVAILABILITY_SUGGESTION_AGENT_INSTRUCTIONS,
 )
 from backend.agents.default.Hotel_information_agent import (
     HOTEL_INFORMATION_AGENT_DESCRIPTION,
     HOTEL_INFORMATION_AGENT_INSTRUCTIONS,
 )
 from backend.agents.default.MealPlan_agent import (
+    MEAL_PLAN_SELECTION_AGENT_DESCRIPTION,
     MEAL_PLAN_SELECTION_AGENT_INSTRUCTIONS,
 )
 from backend.agents.default.RatePlan_agent import (
+    RATE_PLAN_SELECTION_AGENT_DESCRIPTION,
     RATE_PLAN_SELECTION_AGENT_INSTRUCTIONS,
 )
 from backend.agents.default.Upselling_agent import (
+    UPSELLING_AGENT_DESCRIPTION,
     UPSELLING_AGENT_INSTRUCTIONS,
 )
 from backend.agents.default.Booking_agent import (
+    BOOKING_AGENT_DESCRIPTION,
     BOOKING_AGENT_INSTRUCTIONS,
 )
 from backend.agents.default.Payment_agent import (
+    PAYMENT_AGENT_DESCRIPTION,
     PAYMENT_AGENT_INSTRUCTIONS,
 )
 from backend.database.database import db_manager
@@ -49,9 +59,10 @@ from backend.tools.default_agent_tools.common import (
     validate_description,
 )
 from backend.tools.default_agent_tools import availability_check_agent_tools
+from backend.tools.default_agent_tools import availability_suggestion_agent_tools
 from backend.tools.default_agent_tools import ratePlan_Selection_agent_tools
 from backend.tools.default_agent_tools import mealplan_selection_agent_tools
-from backend.tools.default_agent_tools import Upselling_agent_tools as upselling_agent_tools
+from backend.tools.default_agent_tools import upselling_agent_tools
 from backend.tools.default_agent_tools import booking_agent_tools
 from backend.tools.default_agent_tools import payment_agent_tools
 from backend.tools.default_agent_tools import hotel_information_tools
@@ -88,9 +99,10 @@ class AgentDescriptor:
 
 
 def get_default_agent_catalog(ctx: SessionContext) -> dict[str, AgentDescriptor]:
-    """Builds the 7 default agents with their context-bound tools."""
+    """Builds the code-defined agents with their context-bound tools."""
 
     avail_tools = availability_check_agent_tools.build_tools(ctx)
+    suggestion_tools = availability_suggestion_agent_tools.build_tools(ctx)
     rate_tools = ratePlan_Selection_agent_tools.build_tools(ctx)
     meal_tools = mealplan_selection_agent_tools.build_tools(ctx)
     upsell_tools = upselling_agent_tools.build_tools(ctx)
@@ -101,60 +113,43 @@ def get_default_agent_catalog(ctx: SessionContext) -> dict[str, AgentDescriptor]
     catalog: dict[str, AgentDescriptor] = {
         "availability_check": AgentDescriptor(
             name="availability_check",
-            description=(
-                "Validates the stay and occupancy, lists room types with dated inventory and strict capacity, "
-                "then verifies the guest-selected room. Inputs: check_in/check_out (ISO dates), adults (int>=1), "
-                "children (int>=0), room_type_id (optional positive int). Output: needs_input, dated room options, "
-                "or tool-verified room availability."
-            ),
+            description=AVAILABILITY_CHECK_AGENT_DESCRIPTION,
             instructions=AVAILABILITY_CHECK_AGENT_INSTRUCTIONS,
             tools=avail_tools,
         ),
+        "availability_suggestion": AgentDescriptor(
+            name="availability_suggestion",
+            description=AVAILABILITY_SUGGESTION_AGENT_DESCRIPTION,
+            instructions=AVAILABILITY_SUGGESTION_AGENT_INSTRUCTIONS,
+            tools=suggestion_tools,
+        ),
         "rate_plan_selection": AgentDescriptor(
             name="rate_plan_selection",
-            description=(
-                "Verifies rate-plan coverage for the availability-checked stay and room. "
-                "Inputs: validated stay, room type and optional meal selection. Output: verified rate-plan identities and coverage."
-            ),
+            description=RATE_PLAN_SELECTION_AGENT_DESCRIPTION,
             instructions=RATE_PLAN_SELECTION_AGENT_INSTRUCTIONS,
             tools=rate_tools,
         ),
         "meal_plan_selection": AgentDescriptor(
             name="meal_plan_selection",
-            description=(
-                "Lists meal plans for verified rate plans and records the guest's selection. "
-                "Inputs: optional meal_plan_id. Output: verified meal plan options or selection."
-            ),
+            description=MEAL_PLAN_SELECTION_AGENT_DESCRIPTION,
             instructions=MEAL_PLAN_SELECTION_AGENT_INSTRUCTIONS,
             tools=meal_tools,
         ),
         "upselling": AgentDescriptor(
             name="upselling",
-            description=(
-                "Loads packages via GET /api/package and records guest package picks into session state. "
-                "Inputs: stay_nights (optional int), package_type (optional str). "
-                "Output: optional package add-ons, prices, and recorded selections."
-            ),
+            description=UPSELLING_AGENT_DESCRIPTION,
             instructions=UPSELLING_AGENT_INSTRUCTIONS,
             tools=upsell_tools,
         ),
         "booking": AgentDescriptor(
             name="booking",
-            description=(
-                "Receives confirmed availability handoff, verifies completeness, records selection with internal room numbers, and collects remarks. "
-                "Inputs: confirmed stay, room, rate, and meal plan details. "
-                "Output: validated booking parameters and completion ready for Coordinator."
-            ),
+            description=BOOKING_AGENT_DESCRIPTION,
             instructions=BOOKING_AGENT_INSTRUCTIONS,
             tools=booking_tools,
         ),
         "payment": AgentDescriptor(
             name="payment",
-            description=(
-                "Verifies PayPlus gateway setup, generates hosted PayPlus payment links, marks reservations paid, and dispatches confirmation emails. "
-                "Inputs: confirmed booking summary, order ID, or reservation ID for confirmation. "
-                "Output: PayPlus checkout URL, payment confirmation status, and email dispatch status."
-            ),
+            description=PAYMENT_AGENT_DESCRIPTION,
             instructions=PAYMENT_AGENT_INSTRUCTIONS,
             tools=payment_tools,
         ),

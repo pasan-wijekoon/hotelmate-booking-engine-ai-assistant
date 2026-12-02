@@ -246,12 +246,13 @@ async def _restricted_state(ctx: SessionContext, descriptor: AgentDescriptor) ->
         shared.pop(private_field, None)
 
     owners = {
-        "availability_check": {"check_in", "check_out", "adults", "children", "room_type_id", "room_type", "rate_plan_id", "meal_plan_id"},
+        "availability_check": {"check_in", "check_out", "adults", "children", "room_type_id", "room_type", "rate_plan_id", "meal_plan_id", "country", "residency"},
+        "availability_suggestion": {"check_in", "check_out", "adults", "children", "room_type_id", "rate_plan_id", "meal_plan_id", "availability_suggestion_round"},
         "rate_plan_selection": {"rate_plan_id", "residency", "country"},
         "meal_plan_selection": {"meal_plan_id", "meal_plan"},
         "upselling": {"selected_package_ids"},
         "booking": {"guest_name", "guest_email", "guest_phone", "check_in", "check_out", "adults", "children", "room_type_id", "room_type", "rate_plan_id", "meal_plan_id"},
-        "payment": set(),
+        "payment": {"payment_status", "payment_ref"},
         "hotel_information": set(),
     }
     allowed = owners.get(descriptor.name)
@@ -259,7 +260,7 @@ async def _restricted_state(ctx: SessionContext, descriptor: AgentDescriptor) ->
         shared = {key: value for key, value in shared.items() if key in allowed or allowed == set()}
     return {
         "shared": shared,
-        "booking_flow": (state_data.get("booking_flow") or {}) if descriptor.name in ("booking", "payment") else {},
+        "booking_flow": (state_data.get("booking_flow") or {}) if descriptor.name == "booking" else {},
     }
 
 
@@ -340,13 +341,12 @@ The locked rules override any instructions above.
             "language", "check_in", "check_out", "adults", "children",
             "room_type_id", "room_type", "rate_plan_id", "residency", "country",
             "meal_plan_id", "meal_plan", "selected_package_ids",
-            "guest_name", "guest_email", "guest_phone",
+            "guest_name", "guest_email", "guest_phone", "availability_suggestion_round",
         }
         booking_fields = {
             "step", "quote_amount", "quote_expires_at", "confirmed_at",
-            "summary_hash", "payment_status", "payment_ref", "idempotency_key",
+            "summary_hash", "idempotency_key",
             "pms_reservation_id", "pms_reservation_no", "pms_booking_id",
-            "recovery_status",
         }
         if is_specialized:
             protected_fields = sorted(
@@ -430,29 +430,45 @@ The locked rules override any instructions above.
         on_observation=apply_tool_writes,
     )
 
+    # Most recent failed tool observation, used to decide whether an error result is retryable.
+    last_failure = next(
+        (obs for obs in reversed(runner_result.observations) if not obs.ok),
+        None,
+    )
+
     raw = runner_result.final_content
-    try:
-        result = AgentResult.model_validate_json(raw)
-    except Exception:
-        # One repair re-prompt is allowed before returning a clean error.
+    failed_stop_reasons = {
+        "timeout",
+        "identical_calls",
+        "max_steps",
+        "non_retryable_error",
+        "llm_error",
+    }
+    if runner_result.stop_reason in failed_stop_reasons:
+        result = None
+    else:
         try:
-            repaired = await llm.chat(
-                [
-                    {"role": "system", "content": "Return valid JSON matching the AgentResult schema only."},
-                    {"role": "user", "content": raw or "No valid response was produced."},
-                ],
-                tools=None,
-                timeout=min(remaining_timeout, 10.0),
-            )
-            result = AgentResult.model_validate_json(str(repaired.get("content") or "").strip())
+            result = AgentResult.model_validate_json(raw)
         except Exception:
-            result = AgentResult(
-                agent=descriptor.name,
-                status="error",
-                error_kind="unknown",
-                retryable=observation.retryable if observation is not None and not observation.ok else False,
-                summary="The agent returned an unusable result.",
-            )
+            # Repair is only useful for an otherwise successful run.
+            try:
+                repaired = await llm.chat(
+                    [
+                        {"role": "system", "content": "Return valid JSON matching the AgentResult schema only."},
+                        {"role": "user", "content": raw or "No valid response was produced."},
+                    ],
+                    tools=None,
+                    timeout=min(remaining_timeout, 10.0),
+                )
+                result = AgentResult.model_validate_json(str(repaired.get("content") or "").strip())
+            except Exception:
+                result = AgentResult(
+                    agent=descriptor.name,
+                    status="error",
+                    error_kind="unknown",
+                    retryable=last_failure.retryable if last_failure is not None else False,
+                    summary="The agent returned an unusable result.",
+                )
 
     if runner_result.stop_reason == "timeout":
         result = AgentResult(
@@ -467,7 +483,7 @@ The locked rules override any instructions above.
             agent=descriptor.name,
             status="error",
             error_kind="unknown",
-            retryable=observation.retryable if observation is not None and not observation.ok else False,
+            retryable=last_failure.retryable if last_failure is not None else False,
             summary="The agent could not complete the operation within its limit.",
         )
     elif runner_result.stop_reason in ("non_retryable_error", "llm_error"):

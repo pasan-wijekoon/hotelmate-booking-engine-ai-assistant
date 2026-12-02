@@ -10,6 +10,10 @@ from backend.agents.default.coordinator.catalog import get_default_agent_catalog
 from backend.agents.default.coordinator.agent_runtime import AgentResult
 from backend.agents.default.coordinator.coordinator_agent import CoordinatorAgent
 from backend.agents.default.coordinator.coordinator_agent import compose_limit_reply
+from backend.agents.default.coordinator.coordinator_agent import (
+    _payment_link_ui_events,
+    _redact_payment_urls,
+)
 from backend.agents.default.coordinator.observation import Observation
 from backend.agents.default.coordinator.trace import ReActTrace
 from backend.llm import FakeChatClient
@@ -50,8 +54,9 @@ def test_catalog_has_no_hardcoded_routing():
     """Verify catalog is generated dynamically from agent descriptors, not static dictionaries."""
     ctx = SessionContext(hotel_id=1, session_id="test-session")
     catalog = get_default_agent_catalog(ctx)
-    assert len(catalog) == 7
+    assert len(catalog) == 8
     assert "availability_check" in catalog
+    assert "availability_suggestion" in catalog
     assert "rate_plan_selection" in catalog
     assert "meal_plan_selection" in catalog
     assert "upselling" in catalog
@@ -77,6 +82,8 @@ async def test_coordinator_availability_prompt_uses_sequential_question_order():
 
     system_prompt = fake_llm.calls[0]["messages"][0]["content"]
     assert "AVAILABILITY QUESTION ORDER" in system_prompt
+    assert "1. country, 2. check_in" in system_prompt
+    assert "Ask for country before dates" in system_prompt
     assert "check_in" in system_prompt
     assert "check_out" in system_prompt
     assert "adults" in system_prompt
@@ -98,9 +105,11 @@ async def test_coordinator_availability_prompt_keeps_availability_in_its_worker(
 
     system_prompt = fake_llm.calls[0]["messages"][0]["content"]
     assert "validate_stay" in system_prompt
-    assert "list_available_room_types" in system_prompt
-    assert "check_availability only after the guest chooses a returned room option" in system_prompt
-    assert "Call check_availability and obtain a successful result before calling any rate-plan or meal-plan tool." in system_prompt
+    assert "get_room_types_and_meal_plans" in system_prompt
+    assert "room type, live check_availability for that room, meal plan, then rate plan" in system_prompt
+    assert "before any rate-plan or meal-plan selection tool" in system_prompt
+    assert "complete the meal-plan selection before offering or selecting the rate plan" in system_prompt
+    assert "matching residency" in system_prompt
 
 
 @pytest.mark.asyncio
@@ -230,6 +239,46 @@ def test_limit_reply_is_non_empty_and_offers_front_desk(limit):
     reply = compose_limit_reply(ReActTrace(session_id="limit-test"), {}, limit, "en")
     assert reply.strip()
     assert "front desk" in reply.lower()
+
+
+def test_payment_ui_event_contains_only_secure_system_link():
+    root = ReActTrace(session_id="payment-ui-test")
+    parent = root.add(1, "", [], [], 0)
+    child = ReActTrace(session_id="payment-ui-test", agent_name="payment")
+    child.add(
+        1,
+        "",
+        [],
+        [
+            Observation(
+                tool="create_payment_link",
+                ok=True,
+                data={
+                    "payment_url": "https://payplus.example/checkout/123",
+                    "status": "pending",
+                    "tracking_status": "unavailable",
+                },
+            )
+        ],
+        0,
+    )
+    parent.children.append(child)
+
+    events = _payment_link_ui_events(root)
+
+    assert events == [{
+        "type": "hotelmate.payment.link",
+        "payment_url": "https://payplus.example/checkout/123",
+        "status": "pending",
+        "tracking_status": "unavailable",
+    }]
+    assert _redact_payment_urls(
+        "Pay now: https://payplus.example/checkout/123",
+        events,
+    ) == "Pay now: [secure payment link below]"
+
+    child.steps[0].observations[0].data["payment_url"] = "javascript:alert(1)"
+    assert _payment_link_ui_events(root) == []
 
 
 @pytest.mark.asyncio

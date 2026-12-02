@@ -18,6 +18,8 @@ def test_stream_chat_endpoint_yields_sse(monkeypatch):
 
     async def fake_events():
         yield {"type": "status", "label": "checking_availability"}
+        yield {"type": "reply", "text": "Rooms "}
+        yield {"type": "reply", "text": "are available."}
         yield {"type": "final", "text": "Rooms are available."}
         yield {"type": "done"}
 

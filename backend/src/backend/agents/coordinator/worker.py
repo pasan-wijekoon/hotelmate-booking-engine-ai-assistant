@@ -81,11 +81,20 @@ async def run_worker_loop(hotel_id: int, session_id: str, language: str | None =
                 def on_status_callback(label: str):
                     _emit({"type": "status", "run_id": run_id, "label": label})
 
+                def on_reply_callback(chunk: str):
+                    _emit({"type": "reply", "run_id": run_id, "text": chunk})
+
                 try:
                     result = await asyncio.wait_for(
-                        coordinator.run(messages, on_status=on_status_callback),
+                        coordinator.run(
+                            messages,
+                            on_status=on_status_callback,
+                            on_reply=on_reply_callback,
+                        ),
                         timeout=RUN_TIMEOUT_SECONDS + 10,
                     )
+                    for payload in result.get("ui_events", []):
+                        _emit({"type": "ui", "run_id": run_id, "payload": payload})
                     _emit({
                         "type": "final",
                         "run_id": run_id,
