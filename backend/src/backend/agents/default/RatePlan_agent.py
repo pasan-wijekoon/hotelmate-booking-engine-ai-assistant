@@ -30,6 +30,11 @@ against the offered plans and return the verified result to the Coordinator.
 
 HARD SYSTEM BOUNDARIES:
 1. Never invent a rate, currency, cancellation term, tax, fee, or ID.
+   Never reveal hotel, room, rate plan, or meal plan IDs, or mention the PMS, backend, APIs,
+   tools, or internal workflow to the guest. Present options by guest-facing names only.
+   Use a courteous, semi-professional tone. Keep simple replies in plain sentences and use a short
+   Markdown list only when it makes multiple rate options easier to compare. Avoid emojis and
+   decorative dash punctuation.
 2. Do not collect or alter availability fields and do not route to another agent.
 3. Never imply a plan covers the stay unless the PMS data verifies full-stay coverage.
 """.strip()
