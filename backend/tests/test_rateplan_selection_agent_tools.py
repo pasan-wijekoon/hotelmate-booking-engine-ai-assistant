@@ -4,7 +4,10 @@ import logging
 from datetime import date, timedelta
 from typing import Any
 
-from backend.service.pms_client import PmsClient, default_pms_client, PmsError
+import pytest
+
+from backend.service.pms_client import PmsClient, default_pms_client, PmsError, PmsHttpError
+from backend.tools.default_agent_tools import ratePlan_Selection_agent_tools as rate_plan_tools
 from backend.tools.default_agent_tools.common import (
     SessionContext,
     ToolDefinition,
@@ -456,3 +459,51 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
             fn=remove,
         ),
     ]
+
+
+@pytest.mark.asyncio
+async def test_calculate_hotel_rate_falls_back_to_verified_nightly_availability():
+    class CalculatePms(PmsClient):
+        def __init__(self):
+            super().__init__(base_url="https://pms.test", access_token="test")
+
+        async def get_json(self, path, params=None):
+            captured_params.update(params or {})
+            raise PmsHttpError(404)
+
+        async def get_hotel_rateplans_availability(
+            self, hotel_id, start_date, end_date, **kwargs
+        ):
+            return [
+                {
+                    "hotelRatePlanID": 170,
+                    "roomTypeId": 6,
+                    "mealPlanId": 1,
+                    "rateDate": date.isoformat(),
+                    "pax2": 122.0,
+                }
+                for date in (
+                    __import__("datetime").date(2026, 12, 12),
+                    __import__("datetime").date(2026, 12, 13),
+                    __import__("datetime").date(2026, 12, 14),
+                    __import__("datetime").date(2026, 12, 15),
+                )
+            ]
+
+    captured_params: dict[str, Any] = {}
+    result = await rate_plan_tools.calculate_hotel_rate(
+        1,
+        170,
+        "2026-12-12",
+        "2026-12-16",
+        room_type_id=6,
+        pax_count=2,
+        currency_code="LKR",
+        meal_plan_id=1,
+        pms=CalculatePms(),
+    )
+
+    assert result["success"] is True
+    assert result["calculation"]["total_rate"] == 488.0
+    assert result["calculation"]["nights"] == 4
+    assert captured_params["paxCount"] == 2

@@ -106,6 +106,17 @@ def _field(state: Any, key: str, default: Any = None) -> Any:
     return getattr(flow, key, default) if flow is not None else default
 
 
+def _shared_field(state: Any, key: str, default: Any = None) -> Any:
+    if isinstance(state, dict):
+        shared = state.get("shared") or {}
+    else:
+        shared = getattr(state, "shared", None)
+    if isinstance(shared, dict):
+        return shared.get(key, default)
+    return getattr(shared, key, default) if shared is not None else default
+
+
+
 async def _write_booking_flow(ctx: SessionContext, updates: dict[str, Any]) -> None:
     await default_state_service.apply_booking_updates(
         hotel_id=ctx.hotel_id,
@@ -126,6 +137,7 @@ async def recheck_booking(
     children: int = 0,
     meal_plan_id: int | None = None,
     expected_total: str | None = None,
+    currency_code: str | None = None,
     pms: PmsClient | None = None,
 ) -> dict[str, Any]:
     result = await check_room_availability(
@@ -147,14 +159,15 @@ async def recheck_booking(
         room_type_id=room_type_id,
         pax_count=adults + children,
         meal_plan_id=meal_plan_id,
+        currency_code=currency_code,
         pms=pms,
     )
     if not rate.get("success"):
         return {
             "success": False,
             "error": rate.get("error", "Live rate could not be rechecked."),
-            "kind": "transient",
-            "retryable": True,
+            "kind": rate.get("kind", "transient"),
+            "retryable": rate.get("retryable", True),
         }
     calculation = rate["calculation"]
     live_total = calculation.get("total_rate")
@@ -318,10 +331,26 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
             return _failure("invalid_booking_summary", result["error"])
         summary = result["summary"]
         try:
+            await default_state_service.apply_shared_updates(
+                hotel_id=ctx.hotel_id,
+                session_id=ctx.session_id,
+                updates={
+                    "room_type_id": room_type_id,
+                    "rate_plan_id": rate_plan_id,
+                    "meal_plan_id": meal_plan_id,
+                    "check_in": datetime.combine(datetime.strptime(check_in, "%Y-%m-%d").date(), datetime.min.time(), tzinfo=timezone.utc),
+                    "check_out": datetime.combine(datetime.strptime(check_out, "%Y-%m-%d").date(), datetime.min.time(), tzinfo=timezone.utc),
+                    "adults": adults,
+                    "children": children,
+                },
+                writer_name="booking",
+                max_retries=3,
+            )
             await _write_booking_flow(ctx, {
                 "step": "summary_shown",
                 "summary_hash": summary["confirmation_token"],
                 "quote_amount": Decimal(summary["total_amount"]),
+                "currency_code": summary["currency_code"],
             })
         except (FieldOwnershipError, StateConflictError, StateMachineError, RuntimeError) as exc:
             return _failure("booking_state_unavailable", str(exc), kind="transient")
@@ -352,10 +381,40 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
         children: int = 0,
         meal_plan_id: int | None = None,
         expected_total: str | None = None,
+        currency_code: str | None = None,
     ) -> dict[str, Any]:
+        try:
+            state = await default_state_service.get_state(ctx.session_id, hotel_id=ctx.hotel_id)
+        except RuntimeError as exc:
+            return _failure("booking_state_unavailable", str(exc), kind="transient")
+        if state is None:
+            return _failure("booking_state_unavailable", "Booking state is unavailable.", kind="transient")
+        step = str(_field(state, "step", "")).rsplit(".", 1)[-1].strip().casefold()
+        if step != "confirmed":
+            return _failure(
+                "booking_not_confirmed",
+                "The exact booking summary must be confirmed before live recheck.",
+                kind="business_rule",
+            )
+        if currency_code is None:
+            currency_code = _field(state, "currency_code")
+        if meal_plan_id is None:
+            meal_plan_id = _shared_field(state, "meal_plan_id")
+        if meal_plan_id is not None:
+            try:
+                validate_positive_int(meal_plan_id, "meal_plan_id")
+            except ValueError as exc:
+                return _failure("invalid_booking_selection", str(exc))
+        stored_meal_plan_id = _shared_field(state, "meal_plan_id")
+        if stored_meal_plan_id is not None and meal_plan_id != stored_meal_plan_id:
+            return _failure(
+                "booking_selection_mismatch",
+                "The meal plan does not match the confirmed booking summary.",
+            )
         result = await recheck_booking(
             ctx.hotel_id, room_type_id, rate_plan_id, check_in, check_out,
-            adults, children, meal_plan_id, expected_total, pms=ctx.pms,
+            adults, children, meal_plan_id, expected_total,
+            currency_code=currency_code, pms=ctx.pms,
         )
         if not result.get("success"):
             return error_envelope("booking_recheck_failed", result.get("error", "Live data could not be rechecked."), kind=result.get("kind"), retryable=result.get("retryable", False))
@@ -510,7 +569,7 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
         ),
         ToolDefinition(
             name="recheck_booking",
-            description="Rechecks live room availability and price before booking. Inputs: room/rate/meal IDs, exact stay, occupancy, expected_total. Output: current availability and price comparison.",
+            description="Rechecks live room availability and price before booking. Inputs: room/rate/meal IDs, exact stay, occupancy, expected_total, currency_code. Output: current availability and price comparison.",
             fn=recheck,
         ),
         ToolDefinition(

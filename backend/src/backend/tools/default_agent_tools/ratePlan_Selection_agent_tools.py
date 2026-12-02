@@ -4,7 +4,8 @@ import logging
 from datetime import date, timedelta
 from typing import Any
 
-from backend.service.pms_client import PmsClient, default_pms_client, PmsError
+from backend.service.pms_client import PmsClient, default_pms_client, PmsError, PmsHttpError
+from backend.service.state_service import default_state_service
 from backend.tools.default_agent_tools.availability_check_agent_tools import rate_plan_coverage
 from backend.tools.default_agent_tools.common import (
     SessionContext,
@@ -258,7 +259,9 @@ async def calculate_hotel_rate(
         validate_positive_int(room_type_id, "room_type_id")
         validate_positive_int(pax_count, "pax_count")
         if meal_plan_id is not None:
-            validate_positive_int(meal_plan_id, "meal_plan_id")
+            if isinstance(meal_plan_id, bool) or not isinstance(meal_plan_id, int) or meal_plan_id < 0:
+                raise ValueError("meal_plan_id must be a non-negative integer.")
+        normalized_meal_plan_id = meal_plan_id if meal_plan_id and meal_plan_id > 0 else None
         params: dict[str, Any] = {
             "hotelId": hotel_id,
             "ratePlanId": rate_plan_id,
@@ -269,9 +272,78 @@ async def calculate_hotel_rate(
         }
         if currency_code:
             params["currencyCode"] = currency_code.strip().upper()
-        if meal_plan_id is not None:
-            params["mealPlanId"] = meal_plan_id
-        raw = await _get_pms_json("/api/hotelrateplans/calculate-rate", params=params, pms=pms)
+        if normalized_meal_plan_id is not None:
+            params["mealPlanId"] = normalized_meal_plan_id
+        client = pms or default_pms_client
+        try:
+            raw = await client.get_json("/api/hotelrateplans/calculate-rate", params=params)
+        except PmsHttpError as exc:
+            if exc.status_code != 404:
+                raise
+            availability = await client.get_hotel_rateplans_availability(
+                hotel_id,
+                start.isoformat(),
+                end.isoformat(),
+                currency_code=currency_code,
+            )
+            nightly: list[dict[str, Any]] = []
+            nights = []
+            cursor = start
+            while cursor < end:
+                nights.append(cursor)
+                cursor += timedelta(days=1)
+            pax_key = f"pax{pax_count}"
+            for night in nights:
+                matches = [
+                    row for row in _rows(availability)
+                    if _valid_id(row.get("hotelRatePlanID"))
+                    == rate_plan_id
+                    and _valid_id(
+                        row.get("hotelRoomTypeID")
+                        or row.get("hotelRoomTypeId")
+                        or row.get("roomTypeId")
+                        or row.get("roomTypeID")
+                    )
+                    == room_type_id
+                    and str(row.get("rateDate") or row.get("date") or "")[:10]
+                    == night.isoformat()
+                ]
+                if normalized_meal_plan_id is not None:
+                    matches = [
+                        row for row in matches
+                        if _valid_id(row.get("mealPlanId")) in (None, normalized_meal_plan_id)
+                    ]
+                if not matches:
+                    raise PmsError(
+                        "PMS rate calculation is unavailable and no verified nightly rate covers this stay.",
+                        "pms_rate_unavailable",
+                    )
+                row = matches[0]
+                rate_value = row.get(pax_key)
+                if rate_value is None:
+                    rate_value = row.get("defaultRate")
+                try:
+                    nightly_rate = float(rate_value)
+                except (TypeError, ValueError):
+                    raise PmsError(
+                        "PMS returned an invalid nightly rate for the selected stay.",
+                        "pms_bad_payload",
+                    )
+                nightly.append({"date": night.isoformat(), "rate": nightly_rate})
+            raw = {
+                "ratePlanId": rate_plan_id,
+                "roomTypeId": room_type_id,
+                "mealPlanId": normalized_meal_plan_id,
+                "currencyCode": currency_code,
+                "totalRate": sum(item["rate"] for item in nightly),
+                "averageRate": sum(item["rate"] for item in nightly) / len(nightly),
+                "dailyRates": [
+                    {"date": item["date"], "rate": item["rate"]}
+                    for item in nightly
+                ],
+                "totalDays": len(nightly),
+                "_calculation_source": "verified_availability",
+            }
         if not isinstance(raw, dict):
             raise PmsError("PMS returned a malformed rate calculation.", "pms_bad_payload")
         daily = raw.get("dailyRates") or []
@@ -290,7 +362,18 @@ async def calculate_hotel_rate(
         }
         return {"success": True, "calculation": calculation}
     except (ValueError, PmsError) as exc:
-        return {"success": False, "error": str(exc), "calculation": None}
+        kind = "validation"
+        if isinstance(exc, PmsHttpError) and exc.status_code not in (400, 422):
+            kind = "transient" if exc.status_code >= 500 or exc.status_code in (429,) else "validation"
+        elif isinstance(exc, PmsError) and not isinstance(exc, PmsHttpError):
+            kind = "transient"
+        return {
+            "success": False,
+            "error": str(exc),
+            "calculation": None,
+            "kind": kind,
+            "retryable": kind == "transient",
+        }
 
 
 async def select_hotel_rate_plan(
@@ -407,7 +490,7 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
                 "available": bool(plan_ids),
                 "rate_plan_ids": plan_ids,
                 "rate_plans": [details[i] for i in plan_ids if i in details],
-            })
+            }, state_writes={"offered_rate_plan_ids": plan_ids})
         except (ValueError, PmsError) as exc:
             return error_envelope("rate_plans_unavailable", str(exc), kind="transient" if isinstance(exc, PmsError) else "validation", retryable=isinstance(exc, PmsError))
 
@@ -466,7 +549,17 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
                 "A verified resident or non-resident classification is required.",
                 kind="validation",
             )
-        if rate_plan_id not in offered_rate_plan_ids:
+        valid_offer_ids = set(offered_rate_plan_ids)
+        if not valid_offer_ids:
+            try:
+                state = await default_state_service.get_state(ctx.session_id, hotel_id=ctx.hotel_id)
+                valid_offer_ids = {
+                    value for value in (getattr(getattr(state, "shared", None), "offered_rate_plan_ids", []) or [])
+                    if isinstance(value, int) and not isinstance(value, bool) and value > 0
+                }
+            except Exception:
+                valid_offer_ids = set()
+        if rate_plan_id not in valid_offer_ids:
             return error_envelope(
                 "rate_plan_not_offered",
                 "The rate plan must be selected from the current residency-matched IBE offers.",

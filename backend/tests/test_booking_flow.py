@@ -1,7 +1,12 @@
 import pytest
 from unittest.mock import AsyncMock, patch
 
-from backend.service.state_service import StateService, default_state_service, FieldOwnershipError
+from backend.service.state_service import (
+    StateMachineError,
+    StateService,
+    default_state_service,
+    FieldOwnershipError,
+)
 from backend.tools.default_agent_tools.common import SessionContext
 from backend.tools.default_agent_tools.booking_agent_tools import (
     build_tools,
@@ -111,6 +116,22 @@ async def test_booking_state_machine_progression(fake_mongo_collection):
 
 
 @pytest.mark.asyncio
+async def test_booking_state_rejects_recheck_before_confirmation(fake_mongo_collection):
+    state_service = StateService(db_client={"agent_states": fake_mongo_collection})
+
+    with pytest.raises(StateMachineError) as exc:
+        await state_service.update_booking_flow(
+            hotel_id=42,
+            session_id="test-session-123",
+            expected_version=1,
+            updates={"step": "rechecked"},
+            writer_name="booking",
+        )
+
+    assert "summary_shown" in str(exc.value)
+
+
+@pytest.mark.asyncio
 async def test_stay_change_does_not_reset_suggestion_round_count(fake_mongo_collection):
     collection = fake_mongo_collection
     state_service = StateService(db_client={"agent_states": collection})
@@ -124,6 +145,35 @@ async def test_stay_change_does_not_reset_suggestion_round_count(fake_mongo_coll
     )
 
     assert updated["shared"]["availability_suggestion_round"] == 2
+
+
+@pytest.mark.asyncio
+async def test_availability_change_clears_stale_offers(fake_mongo_collection):
+    collection = fake_mongo_collection
+    state_service = StateService(db_client={"agent_states": collection})
+
+    await state_service.update_shared_state(
+        hotel_id=42,
+        session_id="test-session-123",
+        expected_version=1,
+        updates={
+            "offered_rate_plan_ids": [170],
+            "offered_meal_plan_ids": [1],
+        },
+        writer_name="system",
+    )
+
+    updated = await state_service.update_shared_state(
+        hotel_id=42,
+        session_id="test-session-123",
+        expected_version=2,
+        updates={"room_type_id": 6},
+        writer_name="availability_check",
+    )
+
+    assert updated["shared"]["room_type_id"] == 6
+    assert updated["shared"]["offered_rate_plan_ids"] == []
+    assert updated["shared"]["offered_meal_plan_ids"] == []
 
 
 @pytest.mark.asyncio
@@ -178,7 +228,7 @@ async def test_context_bound_booking_flow_execution(fake_mongo_collection, monke
             check_out="2026-12-03",
             adults=2,
         )
-        assert recheck_res["success"] is True
+        assert recheck_res["success"] is True, recheck_res
 
     # Create final booking
     booking_res = await tools["create_booking"].fn(

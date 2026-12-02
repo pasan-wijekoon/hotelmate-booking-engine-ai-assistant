@@ -12,6 +12,9 @@ import pytest
 from backend.agents.default import booking_agent
 from backend.tools.default_agent_tools import booking_agent_tools
 from backend.tools.default_agent_tools.common import SessionContext
+from backend.tools.default_agent_tools.availability_check_agent_tools import check_room_availability
+from backend.tools.default_agent_tools.ratePlan_Selection_agent_tools import calculate_hotel_rate
+from backend.tools.default_agent_tools.booking_agent_tools import recheck_booking
 
 
 class FakeBookingPms:
@@ -30,7 +33,7 @@ def session_ctx():
 def test_booking_agent_descriptor():
     assert booking_agent.BOOKING_AGENT_NAME == "Booking"
     instructions = booking_agent.BOOKING_AGENT_INSTRUCTIONS
-    assert "Booking_agent.svg" in instructions
+    assert "Booking_Agent_Flow.svg" in instructions
     assert "validate_booking_handoff" in instructions
     assert "record_booking_selection" in instructions
     assert "record_booking_remarks" in instructions
@@ -129,3 +132,60 @@ async def test_verify_booking_complete_and_return_to_coordinator(session_ctx):
     assert complete["success"] is True
     assert complete["data"]["details_complete"] is True
     assert complete["data"]["action"] == "back_to_coordinator"
+
+
+@pytest.mark.asyncio
+async def test_recheck_passes_quote_currency_and_transcript_stay():
+    class RecheckPms:
+        def __init__(self):
+            self.captured = {}
+
+        async def get_hotel_room_types(self, hotel_id):
+            return [{
+                "hotelRoomTypeID": 6,
+                "roomType": "Deluxe Room",
+                "finAct": False,
+            }]
+
+        async def get_available_rooms(self, hotel_id, room_type_id, check_in, check_out):
+            self.captured["availability"] = (hotel_id, room_type_id, check_in, check_out)
+            return [{"roomTypeID": 6, "roomId": 9}]
+
+        async def get_json(self, path, params=None):
+            self.captured["rate"] = (path, dict(params or {}))
+            return {
+                "ratePlanId": 398,
+                "roomTypeId": 6,
+                "mealPlanId": 1,
+                "currencyCode": "LKR",
+                "totalRate": 4200.0,
+                "averageRate": 700.0,
+                "dailyRates": [{"date": "2026-12-06", "rate": 700.0}],
+                "totalDays": 6,
+            }
+
+    pms = RecheckPms()
+    result = await recheck_booking(
+        1,
+        6,
+        398,
+        "2026-12-06",
+        "2026-12-12",
+        2,
+        1,
+        meal_plan_id=1,
+        expected_total="4200.00",
+        currency_code="LKR",
+        pms=pms,
+    )
+
+    assert result["success"] is True
+    assert result["available"] is True
+    assert result["rate_changed"] is False
+    assert pms.captured["availability"] == (
+        1, 6, "2026-12-06", "2026-12-12",
+    )
+    assert pms.captured["rate"][0] == "/api/hotelrateplans/calculate-rate"
+    assert pms.captured["rate"][1]["currencyCode"] == "LKR"
+    assert pms.captured["rate"][1]["paxCount"] == 3
+    assert pms.captured["rate"][1]["mealPlanId"] == 1
