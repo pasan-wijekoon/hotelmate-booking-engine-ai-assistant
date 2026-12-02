@@ -67,6 +67,43 @@ def test_upsert_session_endpoint(mock_db):
     mock_collection.update_one.assert_awaited_once()
 
 
+def test_create_session_requires_email():
+    response = client.post(
+        "/api/chat-sessions",
+        json={"session_id": "session-no-email", "hotel_id": 1, "messages": []},
+    )
+    assert response.status_code == 422
+
+
+def test_create_session_endpoint_persists_email(mock_db):
+    _, mock_collection = mock_db
+    mock_collection.find_one.return_value = None
+
+    response = client.post(
+        "/api/chat-sessions",
+        json={
+            "session_id": "session-with-email",
+            "hotel_id": 1,
+            "email": "guest@example.com",
+            "messages": [],
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["success"] is True
+    mock_collection.update_one.assert_awaited_once()
+
+
+def test_update_session_email_endpoint(mock_db):
+    _, mock_collection = mock_db
+    response = client.put(
+        "/api/chat-sessions/session-xyz/email",
+        json={"hotel_id": 1, "email": "updated@example.com"},
+    )
+    assert response.status_code == 200
+    assert response.json()["success"] is True
+    mock_collection.update_one.assert_awaited_once()
+
+
 def test_upsert_session_endpoint_creates_missing_session(mock_db):
     _, mock_collection = mock_db
     mock_collection.find_one.return_value = None
