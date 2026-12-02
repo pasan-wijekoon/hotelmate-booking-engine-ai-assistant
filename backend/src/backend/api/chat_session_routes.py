@@ -29,6 +29,32 @@ class SessionUpsertRequest(BaseModel):
     hotel_id: int
     started_at: Optional[datetime] = None
     messages: Optional[List[MessagePayload]] = Field(default_factory=list)
+    email: Optional[str] = Field(
+        default=None,
+        min_length=3,
+        max_length=254,
+        pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$",
+    )
+
+
+class SessionCreateRequest(SessionUpsertRequest):
+    session_id: str = Field(..., min_length=1)
+    email: str = Field(
+        ...,
+        min_length=3,
+        max_length=254,
+        pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$",
+    )
+
+
+class SessionEmailRequest(BaseModel):
+    hotel_id: int
+    email: str = Field(
+        ...,
+        min_length=3,
+        max_length=254,
+        pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$",
+    )
 
 
 class MessageAppendRequest(BaseModel):
@@ -52,14 +78,21 @@ def _get_db():
 
 
 @router.post("")
-async def create_session(payload: SessionUpsertRequest):
+async def create_session(payload: SessionCreateRequest):
     """Create a new chat session."""
     db = _get_db()
     existing = await get_chat_session_by_id(db, payload.hotel_id, payload.session_id)
     if existing:
         raise HTTPException(status_code=409, detail="Chat session already exists.")
     messages_data = [m.model_dump() for m in payload.messages] if payload.messages else []
-    result = await upsert_chat_session(db, payload.hotel_id, payload.session_id, payload.started_at, messages_data)
+    result = await upsert_chat_session(
+        db,
+        payload.hotel_id,
+        payload.session_id,
+        payload.started_at,
+        messages_data,
+        payload.email,
+    )
     return {"success": True, "session": result}
 
 
@@ -76,6 +109,19 @@ async def sync_session(session_id: str, payload: SessionUpsertRequest):
         session_id=session_id,
         started_at=payload.started_at,
         messages=messages_data,
+        email=payload.email,
+    )
+    return {"success": True, "session": result}
+
+
+@router.put("/{session_id}/email")
+async def update_session_email(session_id: str, payload: SessionEmailRequest):
+    """Create or update a session's guest contact email without replacing its messages."""
+    result = await upsert_chat_session(
+        db=_get_db(),
+        hotel_id=payload.hotel_id,
+        session_id=session_id,
+        email=payload.email,
     )
     return {"success": True, "session": result}
 

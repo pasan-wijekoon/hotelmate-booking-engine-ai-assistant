@@ -27,6 +27,7 @@ async def upsert_chat_session(
     session_id: str,
     started_at: Optional[datetime] = None,
     messages: Optional[List[dict]] = None,
+    email: Optional[str] = None,
 ) -> dict:
     """
     Creates or updates a chat session for a given hotel and session_id.
@@ -67,7 +68,14 @@ async def upsert_chat_session(
 
     doc = await ChatSessionDocument.find_one({"hotel_id": hotel_id, "session_id": session_id})
     if doc is None:
-        doc = ChatSessionDocument(hotel_id=hotel_id, session_id=session_id, started_at=started)
+        doc = ChatSessionDocument(
+            hotel_id=hotel_id,
+            session_id=session_id,
+            started_at=started,
+            email=email,
+        )
+    elif email is not None:
+        doc.email = email
     if db_messages:
         doc.messages = [ChatMessage.model_validate(message) for message in db_messages]
     await doc.save()

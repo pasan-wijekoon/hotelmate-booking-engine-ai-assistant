@@ -44,6 +44,10 @@ class ChatSession(MongoBaseModel):
     id: Optional[PyObjectId] = Field(default=None, alias="_id")
     session_id: str = Field(..., min_length=1, description="UUID string representing the session")
     hotel_id: int = Field(..., description="Hotel this chat belongs to")
+    email: Optional[str] = Field(
+        default=None,
+        description="Guest contact email associated with this chat session",
+    )
     started_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc),
         description="Timestamp when chat session started",
@@ -89,6 +93,7 @@ class ChatSessionCreate(BaseModel):
 
     session_id: str = Field(..., min_length=1)
     hotel_id: int
+    email: str = Field(..., min_length=3, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
     started_at: Optional[datetime] = None
     messages: Optional[list[ChatMessage]] = Field(default_factory=list)
 
