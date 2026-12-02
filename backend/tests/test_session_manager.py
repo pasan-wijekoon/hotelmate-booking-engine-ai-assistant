@@ -70,6 +70,8 @@ async def test_session_manager_process_spawning_and_isolation(monkeypatch):
         monkeypatch.delenv(setting, raising=False)
     monkeypatch.setenv("MAX_DELEGATIONS_PER_RUN", "7")
     monkeypatch.setenv("LLM_RETRY_DELAY", "")
+    monkeypatch.setenv("HotelMate_PMS_BASE_URL", "https://pms.example")
+    monkeypatch.setenv("HotelMate_PMS_ACCESS_TOKEN", "test-pms-token")
 
     # Mock subprocess creation
     mock_stdin = AsyncMock()
@@ -97,7 +99,7 @@ async def test_session_manager_process_spawning_and_isolation(monkeypatch):
     mock_proc.wait = AsyncMock(return_value=0)
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=mock_proc))
-    monkeypatch.setattr("backend.db.database.db_manager.db", None)
+    monkeypatch.setattr("backend.database.database.db_manager.db", None)
 
     active = await sm.get_or_start(hotel_id=1, session_id="sess_1")
     assert active.proc.pid == 9999
@@ -111,6 +113,8 @@ async def test_session_manager_process_spawning_and_isolation(monkeypatch):
     assert "NVIDIA_API_KEY" in subprocess_kwargs["env"]
     assert "NVIDIA_MODEL" in subprocess_kwargs["env"]
     assert "NVIDIA_BASE_URL" in subprocess_kwargs["env"]
+    assert subprocess_kwargs["env"]["HotelMate_PMS_BASE_URL"] == "https://pms.example"
+    assert subprocess_kwargs["env"]["HotelMate_PMS_ACCESS_TOKEN"] == "test-pms-token"
     for setting in typed_worker_settings:
         if setting == "MAX_DELEGATIONS_PER_RUN":
             assert subprocess_kwargs["env"][setting] == "7"
@@ -146,7 +150,7 @@ async def test_session_capacity_limit(monkeypatch):
     mock_proc.stdout.readline = AsyncMock(return_value=b'{"type": "ready"}\n')
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=mock_proc))
-    monkeypatch.setattr("backend.db.database.db_manager.db", None)
+    monkeypatch.setattr("backend.database.database.db_manager.db", None)
 
     await sm.get_or_start(hotel_id=1, session_id="s1")
 
@@ -218,7 +222,7 @@ async def test_session_manager_reports_worker_exit_before_ready(monkeypatch):
     mock_proc.wait = AsyncMock(return_value=1)
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=mock_proc))
-    monkeypatch.setattr("backend.db.database.db_manager.db", None)
+    monkeypatch.setattr("backend.database.database.db_manager.db", None)
 
     with pytest.raises(WorkerStartupError, match="exited before ready"):
         await sm.get_or_start(hotel_id=1, session_id="failed-session")

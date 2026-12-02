@@ -21,6 +21,7 @@ def fake_mongo_collection():
             "guest_email": "jane@example.com",
             "guest_phone": "+94771234567",
             "country": "LK",
+            "availability_suggestion_round": 2,
         },
         "booking_flow": {
             "step": "summary_shown",
@@ -91,22 +92,38 @@ async def test_booking_state_machine_progression(fake_mongo_collection):
     assert updated["booking_flow"]["step"] == "rechecked"
     assert updated["version"] == 4
 
-    # 4. Update booking flow to tentative_booked
+    # 4. Update booking flow to booked
     idempotency_key = StateService.calculate_idempotency_key(42, "test-session-123", "token-xyz")
     updated = await state_service.update_booking_flow(
         hotel_id=42,
         session_id="test-session-123",
         expected_version=4,
         updates={
-            "step": "tentative_booked",
+            "step": "booked",
             "idempotency_key": idempotency_key,
             "pms_reservation_id": "RES-999",
         },
         writer_name="booking",
     )
-    assert updated["booking_flow"]["step"] == "tentative_booked"
+    assert updated["booking_flow"]["step"] == "booked"
     assert updated["booking_flow"]["idempotency_key"] == idempotency_key
     assert updated["booking_flow"]["pms_reservation_id"] == "RES-999"
+
+
+@pytest.mark.asyncio
+async def test_stay_change_does_not_reset_suggestion_round_count(fake_mongo_collection):
+    collection = fake_mongo_collection
+    state_service = StateService(db_client={"agent_states": collection})
+
+    updated = await state_service.update_shared_state(
+        hotel_id=42,
+        session_id="test-session-123",
+        expected_version=1,
+        updates={"check_in": "2026-12-01"},
+        writer_name="availability_check",
+    )
+
+    assert updated["shared"]["availability_suggestion_round"] == 2
 
 
 @pytest.mark.asyncio
@@ -125,7 +142,7 @@ async def test_booking_flow_forbidden_writer(fake_mongo_collection):
 @pytest.mark.asyncio
 async def test_context_bound_booking_flow_execution(fake_mongo_collection, monkeypatch):
     mock_pms = AsyncMock()
-    mock_pms.post_json = AsyncMock(return_value={"id": "RES-888", "status": "tentative"})
+    mock_pms.post_json = AsyncMock(return_value={"id": "RES-888", "status": "confirmed"})
     
     ctx = SessionContext(hotel_id=42, session_id="test-session-123", pms=mock_pms)
     tools = {t.name: t for t in build_tools(ctx)}
@@ -163,12 +180,13 @@ async def test_context_bound_booking_flow_execution(fake_mongo_collection, monke
         )
         assert recheck_res["success"] is True
 
-    # Create tentative booking
-    tentative_res = await tools["create_tentative_booking"].fn(
+    # Create final booking
+    booking_res = await tools["create_booking"].fn(
         summary=prep_res["data"],
         confirmation_token=token,
     )
-    assert tentative_res["success"] is True
-    assert tentative_res["data"]["status"] == "tentative"
-    assert tentative_res["data"]["reservation_id"] == "RES-888"
-    assert "idempotency_key" in tentative_res["data"]
+    assert booking_res["success"] is True
+    assert booking_res["data"]["status"] == "tentative"
+    assert booking_res["data"]["reservation_id"] == "RES-888"
+    assert "idempotency_key" in booking_res["data"]
+    assert mock_pms.post_json.await_args.kwargs["json_data"]["data"][0]["attributes"]["status"] == "tentative"

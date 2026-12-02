@@ -211,5 +211,5 @@ def test_meal_plan_agent_exports_tools():
 def test_meal_plan_agent_is_independent_of_availability_routing():
     instructions = MealPlan_agent.MEAL_PLAN_SELECTION_AGENT_INSTRUCTIONS
     assert "independent meal-plan validator" in instructions
-    assert "do not collect, change" in instructions
-    assert "do not route to another agent" in instructions
+    assert "do not collect, change" in instructions.casefold()
+    assert "do not route to another agent" in instructions.casefold()
