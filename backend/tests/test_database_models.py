@@ -1,4 +1,7 @@
+from decimal import Decimal
+
 from bson import ObjectId
+from bson.decimal128 import Decimal128
 import pytest
 from pydantic import ValidationError
 
@@ -19,6 +22,7 @@ from backend.models import (
     MessageRole,
 )
 from backend.database.indexes import INDEX_DEFINITIONS, create_indexes
+from backend.models.agent_state import AgentState, BookingFlow
 
 
 def test_pyobject_id_validation():
@@ -148,6 +152,22 @@ def test_index_definitions_structure():
     # Ensure users and hotel_policy_index are not present as per requirements
     assert "users" not in INDEX_DEFINITIONS
     assert "hotel_policy_index" not in INDEX_DEFINITIONS
+
+
+def test_booking_flow_accepts_mongo_decimal128():
+    flow = BookingFlow.model_validate({
+        "quote_amount": Decimal128("488.00"),
+    })
+
+    assert flow.quote_amount == Decimal("488.00")
+    state = AgentState.model_validate({
+        "hotel_id": 1,
+        "session_id": "decimal128-session",
+        "booking_flow": {
+            "quote_amount": Decimal128("488.00"),
+        },
+    })
+    assert state.booking_flow.quote_amount == Decimal("488.00")
 
 
 def test_agent_state_idempotency_index_uses_partial_filter():

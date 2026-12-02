@@ -3,7 +3,8 @@ from decimal import Decimal
 from enum import Enum
 from typing import Any, Optional
 
-from pydantic import Field
+from bson.decimal128 import Decimal128
+from pydantic import Field, field_validator
 
 from backend.models.common import MongoBaseModel, PyObjectId
 
@@ -45,6 +46,8 @@ class SharedState(MongoBaseModel):
     rate_plan_id: Optional[int] = Field(default=None, description="Rate plan chosen from the PMS")
     meal_plan_id: Optional[int] = Field(default=None, description="Selected meal plan ID from PMS")
     meal_plan: Optional[str] = Field(default=None, description="Selected meal plan name")
+    offered_rate_plan_ids: list[int] = Field(default_factory=list, description="Current residency-matched PMS rate-plan offers")
+    offered_meal_plan_ids: list[int] = Field(default_factory=list, description="Current PMS meal-plan offers")
     residency: Optional[str] = Field(default=None, description="'local' for Sri Lanka; 'foreign' for all other countries")
     country: Optional[str] = Field(default=None, description="Guest's country used to derive residency")
     guest_name: Optional[str] = Field(default=None, description="Personal data — masked to model")
@@ -69,6 +72,7 @@ class BookingFlow(MongoBaseModel):
 
     step: Optional[BookingFlowStep] = Field(default=None)
     quote_amount: Optional[Decimal] = Field(default=None, description="Decimal128 in MongoDB")
+    currency_code: Optional[str] = Field(default=None, description="Three-letter currency code for the booking quote")
     quote_expires_at: Optional[datetime] = Field(default=None)
     confirmed_at: Optional[datetime] = Field(default=None)
     summary_hash: Optional[str] = Field(default=None, description="Confirmation token derived from summary")
@@ -82,6 +86,21 @@ class BookingFlow(MongoBaseModel):
     pms_reservation_no: Optional[str] = Field(default=None, description="PMS customer reservation number")
     pms_booking_id: Optional[str] = Field(default=None, description="Legacy alias for reservation ID")
     recovery_status: RecoveryStatus = Field(default=RecoveryStatus.NONE)
+
+    @field_validator("quote_amount", mode="before")
+    @classmethod
+    def normalize_quote_amount(cls, value: Any) -> Optional[Decimal]:
+        if value is None:
+            return None
+        if isinstance(value, Decimal128):
+            value = value.to_decimal()
+        try:
+            amount = Decimal(str(value))
+        except (ArithmeticError, TypeError, ValueError) as exc:
+            raise ValueError("quote_amount must be a valid decimal amount.") from exc
+        if not amount.is_finite():
+            raise ValueError("quote_amount must be finite.")
+        return amount
 
 
 class AgentState(MongoBaseModel):
