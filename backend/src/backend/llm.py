@@ -20,6 +20,7 @@ from backend.config import (
     LLM_CONNECT_TIMEOUT_SECONDS,
     LLM_READ_TIMEOUT_SECONDS,
 )
+from backend.observability.langfuse import record_generation, start_span, update_span
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,62 @@ class NVIDIAChatClient:
         self._http = None
 
     async def chat(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        temperature: float = 0.2,
+        timeout: float | None = None,
+        response_format: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Call the provider and record a privacy-filtered generation when traced."""
+        started = asyncio.get_running_loop().time()
+        with start_span("llm.chat", metadata={"model": self.model}) as span:
+            try:
+                response = await self._chat(
+                    messages,
+                    tools=tools,
+                    temperature=temperature,
+                    timeout=timeout,
+                    response_format=response_format,
+                )
+            except Exception as exc:
+                record_generation(
+                    name="nvidia.chat.completions",
+                    model=self.model,
+                    input=messages,
+                    output={"error": getattr(exc, "error_code", type(exc).__name__)},
+                    metadata={
+                        "duration_ms": round((asyncio.get_running_loop().time() - started) * 1000),
+                    },
+                    level="ERROR",
+                    status_message=getattr(exc, "error_code", type(exc).__name__),
+                )
+                raise
+
+            record_generation(
+                name="nvidia.chat.completions",
+                model=self.model,
+                input=messages,
+                output={
+                    "role": response.get("role"),
+                    "content": response.get("content"),
+                    "tool_calls": response.get("tool_calls"),
+                },
+                usage=response.get("usage"),
+                metadata={
+                    "duration_ms": round((asyncio.get_running_loop().time() - started) * 1000),
+                },
+            )
+            update_span(
+                span,
+                output={
+                    "finish_reason": response.get("finish_reason"),
+                    "tool_call_count": len(response.get("tool_calls") or []),
+                },
+            )
+            return response
+
+    async def _chat(
         self,
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None = None,
@@ -162,6 +219,7 @@ class NVIDIAChatClient:
                         "role": "assistant",
                         "content": message.get("content") or "",
                         "tool_calls": tool_calls,
+                        "usage": payload.get("usage"),
                         # Log-only diagnostics; never copied into chat history or guest replies.
                         "reasoning": message.get("reasoning_content") or message.get("reasoning") or "",
                         "finish_reason": payload["choices"][0].get("finish_reason"),
@@ -205,6 +263,50 @@ class NVIDIAChatClient:
         raise LLMError("Unknown error occurred.", error_code="llm_error")
 
     async def chat_stream(
+        self,
+        messages: list[dict[str, Any]],
+        temperature: float = 0.2,
+        timeout: float | None = None,
+        response_format: dict[str, Any] | None = None,
+    ) -> AsyncIterator[str]:
+        """Stream a completion while recording its final output when traced."""
+        started = asyncio.get_running_loop().time()
+        chunks: list[str] = []
+        with start_span("llm.chat.stream", metadata={"model": self.model}) as span:
+            try:
+                async for content in self._chat_stream(
+                    messages,
+                    temperature=temperature,
+                    timeout=timeout,
+                    response_format=response_format,
+                ):
+                    chunks.append(content)
+                    yield content
+            except Exception as exc:
+                record_generation(
+                    name="nvidia.chat.completions.stream",
+                    model=self.model,
+                    input=messages,
+                    output={"error": getattr(exc, "error_code", type(exc).__name__)},
+                    metadata={
+                        "duration_ms": round((asyncio.get_running_loop().time() - started) * 1000),
+                    },
+                    level="ERROR",
+                    status_message=getattr(exc, "error_code", type(exc).__name__),
+                )
+                raise
+            record_generation(
+                name="nvidia.chat.completions.stream",
+                model=self.model,
+                input=messages,
+                output="".join(chunks),
+                metadata={
+                    "duration_ms": round((asyncio.get_running_loop().time() - started) * 1000),
+                },
+            )
+            update_span(span, output={"streamed": True, "chunk_count": len(chunks)})
+
+    async def _chat_stream(
         self,
         messages: list[dict[str, Any]],
         temperature: float = 0.2,
