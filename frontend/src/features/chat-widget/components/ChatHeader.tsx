@@ -80,6 +80,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
         className="cw-ib"
         type="button"
         aria-label="Close chat"
+        data-tooltip="Close chat"
         onClick={onClose}
       >
         <svg
