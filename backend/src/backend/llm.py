@@ -5,8 +5,9 @@ and test doubling via FakeChatClient.
 Cloud provider: NVIDIA NIM (via OpenAI-compatible HTTP API)
 """
 
-from typing import Any
+from typing import Any, AsyncIterator
 import asyncio
+import json
 import logging
 import httpx
 
@@ -55,6 +56,23 @@ class NVIDIAChatClient:
         self.timeout = timeout or LLM_READ_TIMEOUT_SECONDS
         self.max_retries = max_retries if max_retries is not None else LLM_MAX_RETRIES
         self.retry_delay = retry_delay if retry_delay is not None else LLM_RETRY_DELAY
+        self._http: httpx.AsyncClient | None = None
+        self._http_loop: asyncio.AbstractEventLoop | None = None
+
+    def _client(self) -> httpx.AsyncClient:
+        """Reuse one keep-alive client: avoids a new TCP/TLS handshake on every ReAct step."""
+        loop = asyncio.get_running_loop()
+        if self._http is None or self._http.is_closed or self._http_loop is not loop:
+            self._http = httpx.AsyncClient(
+                limits=httpx.Limits(max_connections=10, max_keepalive_connections=5, keepalive_expiry=30.0),
+            )
+            self._http_loop = loop
+        return self._http
+
+    async def aclose(self) -> None:
+        if self._http is not None and not self._http.is_closed:
+            await self._http.aclose()
+        self._http = None
 
     async def chat(
         self,
@@ -62,6 +80,7 @@ class NVIDIAChatClient:
         tools: list[dict[str, Any]] | None = None,
         temperature: float = 0.2,
         timeout: float | None = None,
+        response_format: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """
         Sends a chat completion request via NVIDIA NIM.
@@ -79,6 +98,8 @@ class NVIDIAChatClient:
                 }
                 if tools:
                     body["tools"] = tools
+                if response_format:
+                    body["response_format"] = response_format
 
                 request_timeout = httpx.Timeout(
                     connect=LLM_CONNECT_TIMEOUT_SECONDS,
@@ -86,15 +107,15 @@ class NVIDIAChatClient:
                     write=10.0,
                     pool=5.0,
                 )
-                async with httpx.AsyncClient(timeout=request_timeout) as client:
-                    response = await client.post(
-                        f"{self.base_url}/chat/completions",
-                        headers={
-                            "Authorization": f"Bearer {self.api_key}",
-                            "Accept": "application/json",
-                        },
-                        json=body,
-                    )
+                response = await self._client().post(
+                    f"{self.base_url}/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {self.api_key}",
+                        "Accept": "application/json",
+                    },
+                    json=body,
+                    timeout=request_timeout,
+                )
 
                 if not response.is_success:
                     status = response.status_code
@@ -103,7 +124,10 @@ class NVIDIAChatClient:
                     if status == 429 or status in (502, 503, 504):
                         if attempt < self.max_retries:
                             retry_after = response.headers.get("Retry-After")
-                            delay = min(float(retry_after), 5.0) if retry_after else self.retry_delay * (2 ** attempt)
+                            try:
+                                delay = min(float(retry_after), 5.0) if retry_after else self.retry_delay * (2 ** attempt)
+                            except ValueError:  # Retry-After may be an HTTP-date
+                                delay = self.retry_delay * (2 ** attempt)
                             await asyncio.sleep(delay)
                             continue
                     if status in (401, 403):
@@ -138,6 +162,9 @@ class NVIDIAChatClient:
                         "role": "assistant",
                         "content": message.get("content") or "",
                         "tool_calls": tool_calls,
+                        # Log-only diagnostics; never copied into chat history or guest replies.
+                        "reasoning": message.get("reasoning_content") or message.get("reasoning") or "",
+                        "finish_reason": payload["choices"][0].get("finish_reason"),
                     }
                 except (KeyError, IndexError, TypeError, ValueError) as exc:
                     logger.error(f"NVIDIA malformed response: {response.text[:500]}")
@@ -177,6 +204,61 @@ class NVIDIAChatClient:
             raise LLMUnavailable("Failed after retries.") from last_exception
         raise LLMError("Unknown error occurred.", error_code="llm_error")
 
+    async def chat_stream(
+        self,
+        messages: list[dict[str, Any]],
+        temperature: float = 0.2,
+        timeout: float | None = None,
+        response_format: dict[str, Any] | None = None,
+    ) -> AsyncIterator[str]:
+        """Yield OpenAI-compatible SSE content deltas as they arrive."""
+        body: dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": temperature,
+            "stream": True,
+        }
+        if response_format:
+            body["response_format"] = response_format
+
+        request_timeout = httpx.Timeout(
+            connect=LLM_CONNECT_TIMEOUT_SECONDS,
+            read=min(LLM_READ_TIMEOUT_SECONDS, timeout or self.timeout),
+            write=10.0,
+            pool=5.0,
+        )
+        async with self._client().stream(
+            "POST",
+            f"{self.base_url}/chat/completions",
+            headers={
+                "Authorization": f"Bearer {self.api_key}",
+                "Accept": "text/event-stream",
+            },
+            json=body,
+            timeout=request_timeout,
+        ) as response:
+            if not response.is_success:
+                raise LLMError(
+                    f"NVIDIA streamed API error (HTTP {response.status_code}).",
+                    error_code="llm_error",
+                    status_code=response.status_code,
+                )
+            async for line in response.aiter_lines():
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    payload = json.loads(data)
+                    choice = payload["choices"][0]
+                    delta = choice.get("delta") or choice.get("message") or {}
+                    content = delta.get("content")
+                    if content:
+                        yield content
+                except (KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError):
+                    continue
+
 
 def create_chat_client():
     return NVIDIAChatClient()
@@ -198,15 +280,35 @@ class FakeChatClient:
         tools: list[dict[str, Any]] | None = None,
         temperature: float = 0.2,
         timeout: float | None = None,
+        response_format: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         self.calls.append({
             "messages": messages,
             "tools": tools,
             "timeout": timeout,
+            "response_format": response_format,
         })
         if not self.script:
             return {"role": "assistant", "content": "I am here to help you with your booking."}
         return self.script.pop(0)
+
+    async def chat_stream(
+        self,
+        messages: list[dict[str, Any]],
+        temperature: float = 0.2,
+        timeout: float | None = None,
+        response_format: dict[str, Any] | None = None,
+    ) -> AsyncIterator[str]:
+        response = await self.chat(
+            messages,
+            tools=None,
+            temperature=temperature,
+            timeout=timeout,
+            response_format=response_format,
+        )
+        text = str(response.get("content") or "")
+        for index in range(0, len(text), 20):
+            yield text[index:index + 20]
 
 
 async def validate_llm_connectivity() -> dict[str, Any]:
