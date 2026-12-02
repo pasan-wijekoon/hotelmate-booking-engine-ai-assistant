@@ -4,6 +4,8 @@ import {
   fetchHotelChatSessions,
 } from '../../chat-widget/service/chatSessionSyncService';
 import type { RemoteSession } from '../../chat-widget/service/chatSessionSyncService';
+import { MarkdownRenderer } from '../../chat-widget/components/MarkdownRenderer';
+import '../../../styles/chat-widget.css';
 
 export function ChatSessionsPage() {
   const { selectedHotel } = useHotelContext();
@@ -253,7 +255,9 @@ export function ChatSessionsPage() {
                     >
                       {isGuest ? 'Guest' : 'Assistant'}
                     </div>
-                    <div>{message.content}</div>
+                    <div>
+                      {isGuest ? message.content : <MarkdownRenderer content={message.content} />}
+                    </div>
                   </div>
                 );
               })}
