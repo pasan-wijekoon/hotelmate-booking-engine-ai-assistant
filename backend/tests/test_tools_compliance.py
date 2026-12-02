@@ -3,11 +3,11 @@ import inspect
 from backend.tools.default_agent_tools.common import SessionContext
 from backend.tools.default_agent_tools import (
     availability_check_agent_tools,
+    availability_suggestion_agent_tools,
     ratePlan_Selection_agent_tools,
     mealplan_selection_agent_tools,
     upselling_agent_tools,
     booking_agent_tools,
-    payment_agent_tools,
 )
 
 
@@ -15,11 +15,11 @@ def test_all_tools_conform_to_description_specification():
     ctx = SessionContext(hotel_id=1, session_id="test-session")
     tool_modules = [
         availability_check_agent_tools,
+        availability_suggestion_agent_tools,
         ratePlan_Selection_agent_tools,
         mealplan_selection_agent_tools,
         upselling_agent_tools,
         booking_agent_tools,
-        payment_agent_tools,
     ]
 
     all_tools = []
@@ -40,11 +40,11 @@ def test_tools_hide_hotel_id_from_model():
     ctx = SessionContext(hotel_id=1, session_id="test-session")
     tool_modules = [
         availability_check_agent_tools,
+        availability_suggestion_agent_tools,
         ratePlan_Selection_agent_tools,
         mealplan_selection_agent_tools,
         upselling_agent_tools,
         booking_agent_tools,
-        payment_agent_tools,
     ]
 
     for mod in tool_modules:
@@ -60,11 +60,11 @@ def test_default_tool_schemas_match_callable_parameters():
     ctx = SessionContext(hotel_id=1, session_id="test-session")
     tool_modules = [
         availability_check_agent_tools,
+        availability_suggestion_agent_tools,
         ratePlan_Selection_agent_tools,
         mealplan_selection_agent_tools,
         upselling_agent_tools,
         booking_agent_tools,
-        payment_agent_tools,
     ]
 
     for mod in tool_modules:
