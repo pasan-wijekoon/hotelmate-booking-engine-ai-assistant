@@ -6,6 +6,7 @@ Consumes endpoints documented in swagger.json with typed error handling and cons
 import asyncio
 import logging
 import time
+from datetime import date
 from typing import Any, Mapping
 
 import httpx
@@ -65,6 +66,7 @@ class PmsTimeout(PmsError):
 class PmsHttpError(PmsError):
     def __init__(self, status_code: int, detail: str = ""):
         self.status_code = status_code
+        self.detail = detail.strip()[:2000]
         msg = f"HotelMate PMS request failed with HTTP {status_code}."
         code = "not_found" if status_code == 404 else f"pms_http_{status_code}"
         super().__init__(msg, code=code)
@@ -150,6 +152,12 @@ class PmsClient:
             raise PmsUnavailable(f"Network error contacting HotelMate PMS: {exc}") from exc
 
         if not response.is_success:
+            logger.warning(
+                "PMS HTTP %s for %s: %s",
+                response.status_code,
+                url,
+                response.text[:2000],
+            )
             raise PmsHttpError(response.status_code, response.text[:200])
 
         try:
@@ -175,6 +183,12 @@ class PmsClient:
             raise PmsUnavailable(f"Network error contacting HotelMate PMS: {exc}") from exc
 
         if not response.is_success:
+            logger.warning(
+                "PMS HTTP %s for %s: %s",
+                response.status_code,
+                url,
+                response.text[:2000],
+            )
             raise PmsHttpError(response.status_code, response.text[:200])
 
         try:
@@ -202,6 +216,12 @@ class PmsClient:
             raise PmsUnavailable(f"Network error contacting HotelMate PMS: {exc}") from exc
 
         if not response.is_success:
+            logger.warning(
+                "PMS HTTP %s for %s: %s",
+                response.status_code,
+                url,
+                response.text[:2000],
+            )
             raise PmsHttpError(response.status_code, response.text[:200])
 
         try:
@@ -229,6 +249,12 @@ class PmsClient:
             raise PmsUnavailable(f"Network error contacting HotelMate PMS: {exc}") from exc
 
         if not response.is_success:
+            logger.warning(
+                "PMS HTTP %s for %s: %s",
+                response.status_code,
+                url,
+                response.text[:2000],
+            )
             raise PmsHttpError(response.status_code, response.text[:200])
 
         try:
@@ -280,18 +306,36 @@ class PmsClient:
         currency_code: str | None = None,
     ) -> list[dict[str, Any]]:
         """GET /api/hotelrateplans/availability/{hotelId}"""
-        params: dict[str, Any] = {"startDate": start_date, "endDate": end_date}
+        def date_time(value: str) -> str:
+            if len(value) == 10:
+                return f"{date.fromisoformat(value).isoformat()}T00:00:00"
+            return value
+
+        params: dict[str, Any] = {
+            "startDate": date_time(start_date),
+            "endDate": date_time(end_date),
+        }
         if rate_code_id is not None:
             params["rateCodeId"] = rate_code_id
         if currency_code:
             params["currencyCode"] = currency_code
         res = await self.get_json(f"/api/hotelrateplans/availability/{hotel_id}", params=params)
-        room_rows = _as_list(res)
+        if isinstance(res, dict) and any(
+            key in res for key in ("hotelRatePlanID", "ratePlanID", "ratePlanId")
+        ):
+            room_rows = [res]
+        else:
+            room_rows = _as_list(res)
 
         flat_rows: list[dict[str, Any]] = []
         for room_row in room_rows:
             hotel_rates = room_row.get("hotelRates")
             if not isinstance(hotel_rates, list):
+                if any(
+                    key in room_row
+                    for key in ("hotelRatePlanID", "ratePlanID", "ratePlanId")
+                ):
+                    flat_rows.append(dict(room_row))
                 continue
             for rate_row in hotel_rates:
                 if not isinstance(rate_row, dict):
@@ -343,7 +387,12 @@ class PmsClient:
         if cached is not None:
             return cached
         res = await self.get_json(f"/api/hotelrateplans/hotel/{hotel_id}")
-        plans = _as_list_strict(res)
+        if isinstance(res, dict) and any(
+            name in res for name in ("hotelRatePlanID", "ratePlanID", "ratePlanId")
+        ):
+            plans = [res]
+        else:
+            plans = _as_list_strict(res)
         return self._store(key, _STATIC_DATA_TTL_SECONDS, plans) if plans else plans
 
     async def get_available_rooms(
@@ -354,11 +403,16 @@ class PmsClient:
         check_out: str,
     ) -> list[dict[str, Any]]:
         """GET /api/roomtype/available-rooms"""
+        def date_time(value: str) -> str:
+            if len(value) == 10:
+                return f"{date.fromisoformat(value).isoformat()}T00:00:00"
+            return value
+
         params = {
             "hotelId": hotel_id,
             "hotelRoomTypeId": room_type_id,
-            "checkInDate": check_in,
-            "checkOutDate": check_out,
+            "checkInDate": date_time(check_in),
+            "checkOutDate": date_time(check_out),
         }
         res = await self.get_json("/api/roomtype/available-rooms", params=params)
         return _as_list_strict(res)

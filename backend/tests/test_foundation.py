@@ -85,6 +85,50 @@ async def test_pms_client_success():
 
 
 @pytest.mark.asyncio
+async def test_rate_plan_availability_accepts_swagger_object_and_sends_datetime_dates():
+    captured_params = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "/availability/" in request.url.path:
+            captured_params.update(request.url.params)
+            return httpx.Response(
+                200,
+                json={
+                    "hotelRatePlanID": 11,
+                    "rateDate": "2026-12-08",
+                    "roomTypeID": 7,
+                    "defaultRate": 150.0,
+                },
+            )
+        return httpx.Response(
+            200,
+            json={"hotelRatePlanID": 11, "title": "IBE Resident", "mealPlanID": 2},
+        )
+
+    client = PmsClient(
+        base_url="https://api.test",
+        access_token="token",
+        transport=httpx.MockTransport(handler),
+    )
+
+    rows = await client.get_hotel_rateplans_availability(
+        42, "2026-12-08", "2026-12-10"
+    )
+
+    assert captured_params["startDate"] == "2026-12-08T00:00:00"
+    assert captured_params["endDate"] == "2026-12-10T00:00:00"
+    assert rows == [{
+        "hotelRatePlanID": 11,
+        "rateDate": "2026-12-08",
+        "roomTypeID": 7,
+        "defaultRate": 150.0,
+        "title": "IBE Resident",
+        "ratePlanName": "IBE Resident",
+        "mealPlanId": 2,
+    }]
+
+
+@pytest.mark.asyncio
 async def test_pms_client_errors():
     def error_handler(request: httpx.Request) -> httpx.Response:
         if "timeout" in str(request.url):
@@ -107,6 +151,27 @@ async def test_pms_client_errors():
     assert exc_info.value.status_code == 404
     assert exc_info.value.code == "not_found"
     assert "Not Found" not in str(exc_info.value)
+
+
+@pytest.mark.asyncio
+async def test_pms_http_error_retains_response_detail_for_logs_only():
+    detail = '{"type":"validation","title":"currencyCode is required"}'
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, text=detail)
+
+    client = PmsClient(
+        base_url="https://api.test",
+        access_token="token",
+        transport=httpx.MockTransport(handler),
+    )
+
+    with pytest.raises(PmsHttpError) as exc_info:
+        await client.get_json("/api/hotelrateplans/calculate-rate")
+
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.detail == detail
+    assert "currencyCode" not in str(exc_info.value)
 
 
 @pytest.mark.asyncio
