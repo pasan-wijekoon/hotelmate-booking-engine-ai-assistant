@@ -31,7 +31,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
       />
       <div className="cw-title">
         <b>{hotelName }</b>
-        <span>AI assistant</span>
+        <span>IBE AI assistant</span>
       </div>
 
       <button
