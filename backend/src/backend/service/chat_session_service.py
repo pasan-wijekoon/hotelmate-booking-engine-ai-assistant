@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 import logging
 from typing import List, Optional
 from backend.models.chat_session import ChatMessage, ChatSession, MessageRole
-from backend.models.documents import ChatSessionDocument, document_dict
+from backend.models.documents import AgentStateDocument, ChatSessionDocument, document_dict
 from backend.service.transcript_service import mask_sensitive_info
 
 logger = logging.getLogger(__name__)
@@ -147,11 +147,14 @@ async def delete_chat_session(
     hotel_id: int,
     session_id: str,
 ) -> bool:
-    """Delete a chat session."""
+    """Delete a chat session and its related agent state."""
     doc = await ChatSessionDocument.find_one({"hotel_id": hotel_id, "session_id": session_id})
     if doc is None:
         return False
     await doc.delete()
+    state_doc = await AgentStateDocument.find_one({"hotel_id": hotel_id, "session_id": session_id})
+    if state_doc is not None:
+        await state_doc.delete()
     return True
 
 

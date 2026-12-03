@@ -152,3 +152,57 @@ def test_delete_session_endpoint(mock_db):
     response = client.delete("/api/chat-sessions/session-xyz?hotel_id=1")
     assert response.status_code == 200
     assert response.json()["success"] is True
+
+
+@pytest.mark.asyncio
+async def test_delete_chat_session_deletes_related_agent_state():
+    from unittest.mock import AsyncMock, patch
+    from backend.service.chat_session_service import delete_chat_session
+
+    session_doc = AsyncMock()
+    state_doc = AsyncMock()
+
+    with (
+        patch("backend.service.chat_session_service.ChatSessionDocument.find_one", new=AsyncMock(return_value=session_doc)) as mock_find_session,
+        patch("backend.service.chat_session_service.AgentStateDocument.find_one", new=AsyncMock(return_value=state_doc)) as mock_find_state,
+    ):
+        deleted = await delete_chat_session(db=None, hotel_id=1, session_id="session-xyz")
+
+    assert deleted is True
+    mock_find_session.assert_awaited_once_with({"hotel_id": 1, "session_id": "session-xyz"})
+    session_doc.delete.assert_awaited_once()
+    mock_find_state.assert_awaited_once_with({"hotel_id": 1, "session_id": "session-xyz"})
+    state_doc.delete.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_delete_chat_session_succeeds_when_no_agent_state_exists():
+    from unittest.mock import AsyncMock, patch
+    from backend.service.chat_session_service import delete_chat_session
+
+    session_doc = AsyncMock()
+
+    with (
+        patch("backend.service.chat_session_service.ChatSessionDocument.find_one", new=AsyncMock(return_value=session_doc)),
+        patch("backend.service.chat_session_service.AgentStateDocument.find_one", new=AsyncMock(return_value=None)) as mock_find_state,
+    ):
+        deleted = await delete_chat_session(db=None, hotel_id=1, session_id="session-xyz")
+
+    assert deleted is True
+    session_doc.delete.assert_awaited_once()
+    mock_find_state.assert_awaited_once_with({"hotel_id": 1, "session_id": "session-xyz"})
+
+
+@pytest.mark.asyncio
+async def test_delete_chat_session_returns_false_when_session_missing():
+    from unittest.mock import AsyncMock, patch
+    from backend.service.chat_session_service import delete_chat_session
+
+    with (
+        patch("backend.service.chat_session_service.ChatSessionDocument.find_one", new=AsyncMock(return_value=None)),
+        patch("backend.service.chat_session_service.AgentStateDocument.find_one", new=AsyncMock()) as mock_find_state,
+    ):
+        deleted = await delete_chat_session(db=None, hotel_id=1, session_id="session-xyz")
+
+    assert deleted is False
+    mock_find_state.assert_not_called()
