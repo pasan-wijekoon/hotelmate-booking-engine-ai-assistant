@@ -23,10 +23,14 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
     default_lang = ctx.language
 
     async def search_information(
-        query: str,
+        query: str | None = None,
         language: str | None = None,
+        task: str | None = None,
+        inputs: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Search approved hotel documents """
+        if query is None:
+            query = task or (inputs or {}).get("query")
         clean_query = query.strip() if query else ""
         if not clean_query:
             return error_envelope("invalid_query", "Query cannot be empty.")

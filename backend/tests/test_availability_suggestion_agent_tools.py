@@ -101,6 +101,11 @@ async def test_suggestion_records_option_only_after_confirmation(monkeypatch):
     )
     revalidate = AsyncMock(return_value=success_envelope({"options": [option]}))
     monkeypatch.setattr(suggestion_tools, "_search", revalidate)
+    monkeypatch.setattr(
+        suggestion_tools,
+        "check_room_availability",
+        AsyncMock(return_value={"success": True, "available": True}),
+    )
 
     result = await suggestion_tools.confirm_suggested_option(
         option_id="option-1",

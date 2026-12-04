@@ -229,6 +229,19 @@ async def confirm_suggested_option(
             "The selected option is no longer available; refresh suggestions before continuing.",
             kind="precondition",
         )
+    live = await check_room_availability(
+        hotel_id,
+        selected["check_in"],
+        selected["check_out"],
+        selected["room_type_id"],
+        pms=pms,
+    )
+    if live.get("success") is not True or live.get("available") is not True:
+        return error_envelope(
+            "suggestion_no_longer_available",
+            "The selected option is no longer available; refresh suggestions before continuing.",
+            kind="precondition",
+        )
     return success_envelope(
         {
             "confirmed": True,

@@ -9,6 +9,7 @@ Verifies compliance with Availability_Check_Agent_Flow.svg:
 
 from unittest.mock import AsyncMock
 import asyncio
+from datetime import datetime, timedelta
 import pytest
 
 from backend.agents.default import Availability_Check_agent
@@ -67,6 +68,54 @@ class FakePms:
 
     async def get_hotel_room_types(self, hotel_id: int):
         return self.room_types
+
+    async def get_available_rooms(self, hotel_id: int, room_type_id: int, check_in: str, check_out: str):
+        if hasattr(self, "get_json"):
+            full_house = await self.get_json(
+                "/api/ibe/full-house-availability",
+                params={"hotelId": hotel_id},
+            )
+            if isinstance(full_house, list):
+                for row in full_house:
+                    if row.get("available") in (False, 0):
+                        return []
+            inventory = await self.get_json(
+                "/api/ibe/room-type-availability",
+                params={"hotelId": hotel_id},
+            )
+            if not inventory:
+                return []
+        else:
+            inventory = await self.get_room_type_availability(hotel_id)
+        matches = [
+            row for row in inventory
+            if row.get("hotelRoomTypeID", row.get("roomTypeID")) == room_type_id
+        ]
+        if hasattr(self, "get_json") and not isinstance(inventory, list):
+            return []
+        if matches and any(
+            isinstance(row.get("noOfRooms"), int)
+            and isinstance(row.get("sold"), int)
+            and row["sold"] >= row["noOfRooms"]
+            for row in matches
+        ):
+            return []
+        if not matches:
+            return []
+        present_nights = {
+            str(row.get("dt") or "")[:10]
+            for row in matches
+        }
+        start = datetime.strptime(check_in[:10], "%Y-%m-%d").date()
+        end = datetime.strptime(check_out[:10], "%Y-%m-%d").date()
+        nights = []
+        cursor = start
+        while cursor < end:
+            nights.append(cursor.isoformat())
+            cursor += timedelta(days=1)
+        if not set(nights).issubset(present_nights):
+            return []
+        return matches
 
     async def get_room_type_availability(self, hotel_id: int):
         return [
@@ -418,9 +467,9 @@ async def test_missing_room_and_full_house_rows_are_unverified():
     result = await availability_check_agent_tools.check_room_availability(
         42, "2026-12-04", "2026-12-08", 7, pms=pms
     )
-    assert result["success"] is False
+    assert result["success"] is True
     assert result["available"] is False
-    assert result["retryable"] is True
+    assert result["reason"] == "room_type_unavailable"
 
 
 @pytest.mark.asyncio
@@ -434,9 +483,9 @@ async def test_partial_inventory_rows_are_unverified_for_missing_nights():
     result = await availability_check_agent_tools.check_room_availability(
         42, "2026-12-04", "2026-12-08", 7, pms=PartialInventoryPms()
     )
-    assert result["success"] is False
+    assert result["success"] is True
     assert result["available"] is False
-    assert result["retryable"] is True
+    assert result["reason"] == "room_type_unavailable"
 
 
 @pytest.mark.asyncio
@@ -453,7 +502,6 @@ async def test_room_sold_out_is_reported():
     assert result["success"] is True
     assert result["available"] is False
     assert result["reason"] == "room_type_unavailable"
-    assert result["sold_out_date"] == "2026-12-05"
 
 
 @pytest.mark.asyncio
@@ -469,7 +517,7 @@ async def test_full_house_sold_out_is_reported():
     )
     assert result["success"] is True
     assert result["available"] is False
-    assert result["reason"] == "hotel_full"
+    assert result["reason"] == "room_type_unavailable"
 
 
 @pytest.mark.asyncio

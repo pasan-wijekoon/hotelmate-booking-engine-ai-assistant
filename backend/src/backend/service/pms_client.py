@@ -94,6 +94,7 @@ class PmsClient:
         self._client: httpx.AsyncClient | None = None
         self._client_loop: asyncio.AbstractEventLoop | None = None
         self._cache: dict[Any, tuple[float, Any]] = {}
+        self._inflight: dict[Any, asyncio.Task[Any]] = {}
 
     def _http_client(self) -> httpx.AsyncClient:
         """Reuse one keep-alive client so each PMS call skips the TCP/TLS handshake.
@@ -125,6 +126,21 @@ class PmsClient:
     def _store(self, key: Any, ttl: float, value: Any) -> Any:
         self._cache[key] = (time.monotonic() + ttl, value)
         return value
+
+    async def _coalesce_get(self, key: Any, operation):
+        cached = self._cached(key, 45.0)
+        if cached is not None:
+            return cached
+        task = self._inflight.get(key)
+        if task is None:
+            task = asyncio.create_task(operation())
+            self._inflight[key] = task
+        try:
+            value = await task
+        finally:
+            if self._inflight.get(key) is task:
+                self._inflight.pop(key, None)
+        return self._store(key, 45.0, value)
 
     def _headers(self) -> dict[str, str]:
         if not self.base_url:
@@ -282,6 +298,9 @@ class PmsClient:
         cached = self._cached(cache_key, _STATIC_DATA_TTL_SECONDS)
         if cached is not None:
             return cached
+        negative_key = ("room_types_empty", hotel_id)
+        if is_cm_active is None and self._cached(negative_key, _STATIC_DATA_TTL_SECONDS) is not None:
+            return []
         path = f"/api/hotelroomtype/hotel/{hotel_id}"
         if is_cm_active is not None:
             rooms = _as_list(await self.get_json(path, params={"isCmActive": str(is_cm_active).lower()}))
@@ -295,6 +314,7 @@ class PmsClient:
                 logger.info("Hotel %s room types only returned with isCmActive=%s.", hotel_id, flag)
                 return self._store(cache_key, _STATIC_DATA_TTL_SECONDS, rooms)
         logger.warning("PMS returned no room types for hotel %s (also tried isCmActive=true/false).", hotel_id)
+        self._store(negative_key, _STATIC_DATA_TTL_SECONDS, True)
         return []
 
     async def get_hotel_rateplans_availability(
@@ -306,6 +326,37 @@ class PmsClient:
         currency_code: str | None = None,
     ) -> list[dict[str, Any]]:
         """GET /api/hotelrateplans/availability/{hotelId}"""
+        key = (
+            "rateplan_availability",
+            hotel_id,
+            start_date,
+            end_date,
+            rate_code_id,
+            currency_code,
+        )
+        cached = self._cached(key, 45.0)
+        if cached is not None:
+            return cached
+
+        async def operation():
+            return await self._fetch_hotel_rateplans_availability(
+                hotel_id,
+                start_date,
+                end_date,
+                rate_code_id,
+                currency_code,
+            )
+
+        return await self._coalesce_get(key, operation)
+
+    async def _fetch_hotel_rateplans_availability(
+        self,
+        hotel_id: int,
+        start_date: str,
+        end_date: str,
+        rate_code_id: int | None,
+        currency_code: str | None,
+    ) -> list[dict[str, Any]]:
         def date_time(value: str) -> str:
             if len(value) == 10:
                 return f"{date.fromisoformat(value).isoformat()}T00:00:00"

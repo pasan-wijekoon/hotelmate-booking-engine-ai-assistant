@@ -414,71 +414,11 @@ async def check_room_availability(
         if selected is None:
             return {"success": False, "available": False, "error": "Unknown or inactive room type.", "kind": "validation"}
 
-        # Prefer the API that lists rooms available for this exact stay and room type.
-        if hasattr(client, "get_available_rooms"):
-            records = await client.get_available_rooms(
-                hotel_id, room_type_id, check_in, check_out
-            )
-            if not records:
-                return {"success": True, "available": False, "reason": "room_type_unavailable"}
-            return {
-                "success": True,
-                "available": True,
-                "room_type_id": room_type_id,
-                "room_type": selected.get("roomType") or selected.get("roomTypeName"),
-                "stay": {"check_in": check_in, "check_out": check_out},
-            }
-
-        full_house = _rows(await client.get_json("/api/ibe/full-house-availability", params={"hotelId": hotel_id})) if hasattr(client, "get_json") else []
-        nights: list[date] = []
-        current = start
-        while current < end:
-            nights.append(current)
-            current += timedelta(days=1)
-        for night in nights:
-            house = next((item for item in full_house if _date_value(item) == night), None)
-            if house and house.get("available") in (False, 0):
-                return {"success": True, "available": False, "reason": "hotel_full", "sold_out_date": night.isoformat()}
-        if hasattr(client, "get_json"):
-            inventory = _rows(await client.get_json(
-                "/api/ibe/room-type-availability",
-                params={"hotelId": hotel_id},
-            ))
-        else:
-            inventory = _rows(await client.get_room_type_availability(hotel_id))
-        matching = [
-            row for row in inventory
-            if row.get("hotelRoomTypeID", row.get("roomTypeID")) == room_type_id
-        ]
-        if not matching:
-            return {
-                "success": False,
-                "available": False,
-                "error": "PMS returned no dated inventory for the selected room type.",
-                "kind": "transient",
-                "retryable": True,
-            }
-        by_date = {_date_value(row): row for row in matching if _date_value(row) is not None}
-        for night in nights:
-            row = by_date.get(night)
-            if row is None:
-                continue
-            if "available" in row and row.get("available") in (False, 0):
-                return {"success": True, "available": False, "reason": "room_type_unavailable", "sold_out_date": night.isoformat()}
-            total = row.get("noOfRooms", row.get("totalRooms"))
-            sold = row.get("sold", row.get("booked"))
-            if isinstance(total, int) and isinstance(sold, int) and sold >= total:
-                return {"success": True, "available": False, "reason": "room_type_unavailable", "sold_out_date": night.isoformat()}
-        missing = [night.isoformat() for night in nights if night not in by_date]
-        if missing:
-            return {
-                "success": False,
-                "available": False,
-                "error": "PMS inventory is incomplete for one or more requested nights.",
-                "missing_dates": missing,
-                "kind": "transient",
-                "retryable": True,
-            }
+        records = await client.get_available_rooms(
+            hotel_id, room_type_id, check_in, check_out
+        )
+        if not records:
+            return {"success": True, "available": False, "reason": "room_type_unavailable"}
         return {
             "success": True,
             "available": True,
@@ -986,6 +926,11 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
         children: int,
         child_ages: list[int] | None = None,
     ) -> dict[str, Any]:
+        if children == 0:
+            return success_envelope({
+                "child_policy_needed": False,
+                "reason": "No children were declared.",
+            })
         return await check_child_policy(
             adults, children, child_ages, ctx.language, hotel_id=ctx.hotel_id
         )
