@@ -81,8 +81,6 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
         })
 
     async def create_payment_link(
-        booking_summary: dict[str, Any],
-        confirmation_token: str,
         order_id: str | None = None,
     ) -> dict[str, Any]:
         """Create a hosted link for the unchanged, confirmed tentative booking."""
@@ -92,25 +90,6 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
         )
         from backend.service.payment_polling_service import default_payment_polling_service
         from backend.service.state_service import default_state_service
-
-        if not isinstance(booking_summary, dict) or not booking_summary:
-            return error_envelope("validation_error", "A booking summary is required.")
-        summary_hotel_id = booking_summary.get("hotel_id")
-        if (
-            isinstance(summary_hotel_id, bool)
-            or not isinstance(summary_hotel_id, int)
-            or summary_hotel_id != ctx.hotel_id
-        ):
-            return error_envelope("validation_error", "The booking summary belongs to another hotel.")
-        if (
-            booking_summary.get("confirmation_token") != confirmation_token
-            or booking_summary_hash(booking_summary) != confirmation_token
-        ):
-            return error_envelope(
-                "confirmation_mismatch",
-                "The booking summary must be explicitly confirmed and unchanged.",
-                kind="business_rule",
-            )
 
         try:
             state = await default_state_service.get_state(ctx.session_id, hotel_id=ctx.hotel_id)
@@ -124,6 +103,10 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
 
         flow = _get(state, "booking_flow", {})
         shared = _get(state, "shared", {})
+        booking_summary = _get(flow, "summary", {})
+        confirmation_token = _get(flow, "summary_hash")
+        if not isinstance(booking_summary, dict) or not booking_summary or not confirmation_token:
+            return error_envelope("validation_error", "A server-stored booking summary is required.")
         if (
             state is None
             or _normalized_step(_get(flow, "step")) != "tentative_booked"
@@ -148,8 +131,8 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
             )
 
         try:
-            amount = _money(booking_summary.get("total_amount"))
-            currency = booking_summary.get("currency_code")
+            amount = _money(_get(flow, "quote_amount"))
+            currency = _get(flow, "currency_code") or booking_summary.get("currency_code")
             if not isinstance(currency, str) or not re.fullmatch(r"[A-Za-z]{3}", currency.strip()):
                 raise ValueError("currency_code must be a three-letter currency code.")
             quote_amount = _get(flow, "quote_amount")
@@ -212,7 +195,7 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
             name="create_payment_link",
             description=(
                 "Creates a hosted PayPlus payment link for the current unchanged, confirmed tentative booking. "
-                "Inputs: booking_summary (object), confirmation_token (string), order_id (optional string). "
+                "Inputs: order_id (optional reservation reference). "
                 "Output: payment_url, order metadata, and pending status."
             ),
             fn=create_payment_link,
