@@ -33,7 +33,7 @@ def session_ctx():
 def test_booking_agent_descriptor():
     assert booking_agent.BOOKING_AGENT_NAME == "Booking"
     instructions = booking_agent.BOOKING_AGENT_INSTRUCTIONS
-    assert "Booking_Agent_Flow.svg" in instructions
+    assert "Booking_Agent_Flow.svg" not in instructions
     assert "validate_booking_handoff" in instructions
     assert "record_booking_selection" in instructions
     assert "record_booking_remarks" in instructions
@@ -174,7 +174,6 @@ async def test_recheck_passes_quote_currency_and_transcript_stay():
         2,
         1,
         meal_plan_id=1,
-        expected_total="4200.00",
         currency_code="LKR",
         pms=pms,
     )

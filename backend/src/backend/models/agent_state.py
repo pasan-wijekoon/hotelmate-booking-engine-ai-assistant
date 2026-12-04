@@ -62,6 +62,10 @@ class SharedState(MongoBaseModel):
         ge=0,
         description="Number of availability-suggestion searches used in this booking flow",
     )
+    verified_availability: Optional[dict[str, Any]] = Field(
+        default=None,
+        description="Short-lived exact availability verification for rate and meal tools",
+    )
 
 
 class BookingFlow(MongoBaseModel):
@@ -73,6 +77,7 @@ class BookingFlow(MongoBaseModel):
     step: Optional[BookingFlowStep] = Field(default=None)
     quote_amount: Optional[Decimal] = Field(default=None, description="Decimal128 in MongoDB")
     currency_code: Optional[str] = Field(default=None, description="Three-letter currency code for the booking quote")
+    summary: Optional[dict[str, Any]] = Field(default=None, description="Canonical server-built booking summary")
     quote_expires_at: Optional[datetime] = Field(default=None)
     confirmed_at: Optional[datetime] = Field(default=None)
     summary_hash: Optional[str] = Field(default=None, description="Confirmation token derived from summary")

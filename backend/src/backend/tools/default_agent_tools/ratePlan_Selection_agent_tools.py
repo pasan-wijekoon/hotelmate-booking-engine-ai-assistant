@@ -7,6 +7,7 @@ from typing import Any
 from backend.service.pms_client import PmsClient, default_pms_client, PmsError, PmsHttpError
 from backend.service.state_service import default_state_service
 from backend.tools.default_agent_tools.availability_check_agent_tools import rate_plan_coverage
+from backend.service.pricing import calculate_server_total
 from backend.tools.default_agent_tools.common import (
     SessionContext,
     ToolDefinition,
@@ -248,6 +249,8 @@ async def calculate_hotel_rate(
     currency_code: str | None = None,
     meal_plan_id: int | None = None,
     pms: PmsClient | None = None,
+    adults: int | None = None,
+    children: int = 0,
 ) -> dict[str, Any]:
     try:
         validate_positive_int(hotel_id, "hotel_id")
@@ -352,7 +355,7 @@ async def calculate_hotel_rate(
             "room_type_id": raw.get("roomTypeId", room_type_id),
             "meal_plan_id": raw.get("mealPlanId", meal_plan_id),
             "currency_code": raw.get("currencyCode", currency_code),
-            "total_rate": raw.get("totalRate"),
+            "total_rate": float(calculate_server_total(raw, children=children)),
             "average_rate": raw.get("averageRate"),
             "daily_rates": [
                 {"date": item.get("date"), "rate": item.get("rate")}
@@ -525,6 +528,7 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
         adults: int,
         currency_code: str | None = None,
         meal_plan_id: int | None = None,
+        children: int = 0,
     ) -> dict[str, Any]:
         try:
             validate_positive_int(adults, "adults")
@@ -532,7 +536,8 @@ def build_tools(ctx: SessionContext) -> list[ToolDefinition]:
             return error_envelope("invalid_occupancy", str(exc), kind="validation")
         result = await calculate_hotel_rate(
             ctx.hotel_id, rate_plan_id, check_in, check_out, room_type_id,
-            adults, currency_code, meal_plan_id, pms=ctx.pms,
+            adults + children, currency_code, meal_plan_id, pms=ctx.pms,
+            adults=adults, children=children,
         )
         if not result["success"]:
             return error_envelope("rate_calculation_failed", result["error"], kind="validation")

@@ -28,6 +28,7 @@ FIELD_OWNERS: dict[str, set[str]] = {
     "room_type_id": {"availability_check", "availability_suggestion", "booking", "system"},
     "room_type": {"availability_check", "availability_suggestion", "booking", "system"},
     "availability_suggestion_round": {"availability_suggestion", "system"},
+    "verified_availability": {"availability_check", "coordinator", "system"},
     # Rate plan selection validates plans; Availability Check records the guest's country-based residency.
     "rate_plan_id": {"rate_plan_selection", "booking", "system"},
     "residency": {"availability_check", "rate_plan_selection", "booking", "system"},
@@ -56,9 +57,9 @@ BOOKING_FLOW_STEPS = (
 
 _BOOKING_FLOW_NEXT = {
     None: {"summary_shown"},
-    "summary_shown": {"confirmed"},
-    "confirmed": {"rechecked"},
-    "rechecked": {"tentative_booked", "booked"},
+    "summary_shown": {"summary_shown", "confirmed"},
+    "confirmed": {"summary_shown", "rechecked"},
+    "rechecked": {"summary_shown", "tentative_booked", "booked"},
     "tentative_booked": {"paid", "booked"},
     "paid": {"booked"},
     "booked": set(),
@@ -174,7 +175,8 @@ class StateService:
                 "hotel_id": hotel_id,
                 "session_id": session_id,
             })
-            current = document_dict(current_doc).get("shared", {}) if current_doc is not None else {}
+            current_document = document_dict(current_doc) if current_doc is not None else {}
+            current = current_document.get("shared", {})
             if not isinstance(current, dict):
                 current = {}
 
@@ -190,6 +192,14 @@ class StateService:
                 for key in stay_keys.intersection(updates.keys())
             )
             if stay_changed:
+                booking_flow = current_document.get("booking_flow") or {}
+                if not isinstance(booking_flow, dict):
+                    booking_flow = {}
+                current_step = booking_flow.get("step")
+                if isinstance(current_step, BookingFlowStep):
+                    current_step = current_step.value
+                if current_step not in ("tentative_booked", "paid", "booked"):
+                    set_fields["booking_flow.step"] = None
                 for dependent in (
                     "room_type_id",
                     "room_type",

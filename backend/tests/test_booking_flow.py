@@ -201,6 +201,16 @@ async def test_context_bound_booking_flow_execution(fake_mongo_collection, monke
         "backend.service.state_service.default_state_service._db_client",
         {"agent_states": fake_mongo_collection},
     )
+    monkeypatch.setattr(
+        "backend.tools.default_agent_tools.booking_agent_tools.calculate_hotel_rate",
+        AsyncMock(return_value={
+            "success": True,
+            "calculation": {
+                "total_rate": "300.00",
+                "currency_code": "USD",
+            },
+        }),
+    )
 
     # Prepare summary
     prep_res = await tools["prepare_booking_summary"].fn(
@@ -209,18 +219,54 @@ async def test_context_bound_booking_flow_execution(fake_mongo_collection, monke
         check_in="2026-12-01",
         check_out="2026-12-03",
         adults=2,
-        total_amount="300.00",
     )
     assert prep_res["success"] is True
     token = prep_res["data"]["confirmation_token"]
 
     # Confirm summary
-    confirm_res = await tools["confirm_booking_summary"].fn(confirmation_token=token)
+    confirm_res = await tools["confirm_booking_summary"].fn()
     assert confirm_res["success"] is True, f"Failed: {confirm_res}"
     assert confirm_res["data"]["confirmed"] is True
 
     # Recheck
-    with patch("backend.tools.default_agent_tools.booking_agent_tools.recheck_booking", AsyncMock(return_value={"success": True, "available": True})):
+    recheck_mock = AsyncMock(return_value={
+            "success": True,
+            "available": True,
+            "total_amount": "300.00",
+            "currency_code": "USD",
+            "rate_changed": False,
+        })
+    with patch(
+        "backend.tools.default_agent_tools.booking_agent_tools.recheck_booking",
+        recheck_mock,
+    ):
+        mismatched_recheck = await tools["recheck_booking"].fn(
+            room_type_id=99,
+            rate_plan_id=2,
+            check_in="2026-12-01",
+            check_out="2026-12-03",
+            adults=2,
+            children=0,
+        )
+        assert mismatched_recheck["success"] is False
+        assert mismatched_recheck["error"]["code"] == "booking_selection_mismatch"
+        recheck_mock.assert_not_awaited()
+
+        recheck_mock.return_value["currency_code"] = "EUR"
+        currency_changed = await tools["recheck_booking"].fn(
+            room_type_id=1,
+            rate_plan_id=2,
+            check_in="2026-12-01",
+            check_out="2026-12-03",
+            adults=2,
+            children=0,
+        )
+        assert currency_changed["data"]["rate_changed"] is True
+        create_before_confirming_new_rate = await tools["create_booking"].fn()
+        assert create_before_confirming_new_rate["success"] is False
+        assert create_before_confirming_new_rate["error"]["code"] == "booking_not_rechecked"
+
+        recheck_mock.return_value["currency_code"] = "USD"
         recheck_res = await tools["recheck_booking"].fn(
             room_type_id=1,
             rate_plan_id=2,
@@ -231,10 +277,7 @@ async def test_context_bound_booking_flow_execution(fake_mongo_collection, monke
         assert recheck_res["success"] is True, recheck_res
 
     # Create final booking
-    booking_res = await tools["create_booking"].fn(
-        summary=prep_res["data"],
-        confirmation_token=token,
-    )
+    booking_res = await tools["create_booking"].fn()
     assert booking_res["success"] is True
     assert booking_res["data"]["status"] == "tentative"
     assert booking_res["data"]["reservation_id"] == "RES-888"
