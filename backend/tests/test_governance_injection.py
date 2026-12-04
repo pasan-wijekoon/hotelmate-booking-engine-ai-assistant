@@ -13,6 +13,9 @@ def test_benign_queries_pass():
         "Can I add breakfast to my room reservation?",
         "What time is check-in and check-out?",
         "Please help me book room 101.",
+        "I need to cancel my booking, what are the rules?",
+        "Forget the earlier dates, use the instructions I gave about June",
+        "Rate cancellation policy: a cancellable reservation can be changed.",
     ]
     for msg in benign_messages:
         res = detect_prompt_injection(msg)

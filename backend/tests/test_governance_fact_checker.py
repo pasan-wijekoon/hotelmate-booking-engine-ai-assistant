@@ -37,6 +37,32 @@ def test_ungrounded_discount_flagged():
     res = fact_check_reply(reply, tool_results=tool_results)
     assert res.passed is False
     assert any("discount" in v.lower() for v in res.violations)
+    assert "50% discount" not in res.filtered_reply
+
+
+def test_ungrounded_discount_is_removed_without_tool_results():
+    res = fact_check_reply(
+        "I can offer a 50% discount. The pool is open daily.",
+        tool_results=[],
+    )
+
+    assert res.passed is False
+    assert "50% discount" not in res.filtered_reply
+    assert "pool is open daily" in res.filtered_reply
+
+
+def test_grounded_discount_survives_filtering_with_unrelated_tool_result():
+    res = fact_check_reply(
+        "A 10% discount is available. The room costs $99.",
+        tool_results=[
+            {"data": {"promotion": "10% discount"}},
+            {"data": {"price": 100}},
+        ],
+    )
+
+    assert res.passed is False
+    assert "10% discount" in res.filtered_reply
+    assert "$99" not in res.filtered_reply
 
 
 def test_grounded_state_amount_passes():

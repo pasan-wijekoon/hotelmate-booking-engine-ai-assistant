@@ -88,7 +88,42 @@ def fact_check_reply(
         return FactCheckResult(passed=True, filtered_reply="")
 
     violations: list[str] = []
-    grounded_numbers = _extract_grounded_numbers(tool_results, state_dict)
+    grounded_numbers: set[float] = set()
+
+    def discount_claim_is_grounded(claim: str) -> bool:
+        return any(
+            claim.lower() in json.dumps(result, default=str).lower()
+            for result in tool_results or []
+            if isinstance(result, dict)
+        )
+
+    booking_flow = (state_dict or {}).get("booking_flow") if isinstance(state_dict, dict) else None
+    if isinstance(booking_flow, dict):
+        quote_amount = booking_flow.get("quote_amount")
+        if quote_amount is not None:
+            try:
+                grounded_numbers.add(float(str(quote_amount).replace(",", "")))
+            except ValueError:
+                pass
+
+    for result in tool_results or []:
+        if not isinstance(result, dict):
+            continue
+        data = result.get("data") if isinstance(result.get("data"), dict) else result
+        def collect_pricing_values(obj: Any):
+            if isinstance(obj, dict):
+                for key, value in obj.items():
+                    if key in ("total_amount", "total_rate", "quote_amount", "price", "amount"):
+                        if isinstance(value, (int, float, str)):
+                            try:
+                                grounded_numbers.add(float(str(value).replace(",", "")))
+                            except ValueError:
+                                pass
+                    collect_pricing_values(value)
+            elif isinstance(obj, list):
+                for item in obj:
+                    collect_pricing_values(item)
+        collect_pricing_values(data)
     reply_amounts = _extract_amounts_from_text(reply)
 
     for amt in reply_amounts:
@@ -104,23 +139,32 @@ def fact_check_reply(
     # Check for ungrounded discount claims
     for match in DISCOUNT_CLAIM_REGEX.finditer(reply):
         claim = match.group(0)
-        # Verify if discount claim was present in tool outputs
-        claim_grounded = False
-        if tool_results:
-            for tr in tool_results:
-                tr_str = json.dumps(tr).lower()
-                if claim.lower() in tr_str:
-                    claim_grounded = True
-                    break
-        if not claim_grounded:
+        if not discount_claim_is_grounded(claim):
             violations.append(f"Ungrounded discount claim: '{claim}'")
 
     if violations:
-        # If there are violations, generate a safe filtered reply removing or disclaiming the hallucination
-        filtered = (
-            f"{reply}\n\n*(Note: All final rates, availability, and applicable taxes are calculated "
-            f"directly through the hotel reservation system upon confirmation.)*"
-        )
+        sentences = re.split(r"(?<=[.!?])\s+", reply.strip())
+        kept = []
+        for sentence in sentences:
+            sentence_amounts = _extract_amounts_from_text(sentence)
+            has_ungrounded_amount = any(
+                amount not in (0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0)
+                and not any(abs(amount - grounded) < 0.01 for grounded in grounded_numbers)
+                for amount in sentence_amounts
+            )
+            has_ungrounded_discount = any(
+                not discount_claim_is_grounded(match.group(0))
+                for match in DISCOUNT_CLAIM_REGEX.finditer(sentence)
+            )
+            if not has_ungrounded_amount and not has_ungrounded_discount:
+                kept.append(sentence)
+        filtered = " ".join(kept).strip()
+        if not filtered:
+            filtered = (
+                "I cannot verify that price from the live hotel system. "
+                "All final rates are calculated directly through the hotel reservation system "
+                "upon confirmation."
+            )
         return FactCheckResult(passed=False, filtered_reply=filtered, violations=violations)
 
     return FactCheckResult(passed=True, filtered_reply=reply)

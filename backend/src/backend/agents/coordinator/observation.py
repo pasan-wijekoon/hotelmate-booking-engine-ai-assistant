@@ -18,7 +18,8 @@ ErrorKind = Literal[
 ]
 
 _PRIVATE_KEY = re.compile(
-    r"(?:guest.?name|card|cvv|token|password|secret|authorization|stack|traceback)",
+    r"^(?:guest_?name|guest_?email|guest_?phone|card_?number|cvv|token|confirmation_?token|"
+    r"password|secret|authorization|api_?key|access_?token|bearer|stack|traceback)$",
     re.IGNORECASE,
 )
 
