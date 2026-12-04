@@ -1,6 +1,6 @@
 # Requirements Specification: AI Assistant for HotelMate Booking Engine
 
-**Version:** 1.00 | **Date:** 9 November 2026
+**Version:** 1.00 | **Date:** 4 December 2026
 
 ## Table of Contents
 
@@ -47,13 +47,13 @@
 This document states what the AI Assistant must do (functional requirements) and how well it must do it (non-functional requirements). It is written for the people who plan, build, test and approve the Assistant.
 
 ### 1.2 Scope
-The Assistant is a chat widget on the hotel booking website, connected to the Property Management System (PMS). It will:
+The target Assistant is a chat widget on the hotel booking website, connected to the Property Management System (PMS). It is intended to:
 - answer guest questions about the hotel;
 - check room availability, prices, rate plans and meal plans;
 - take a guest through booking, or book one or more rooms in the chat, with payment on the payment provider's secure page;
 - offer extra packages (breakfast, spa, airport pickup and so on) during booking;
-- work through a Supervisor agent that receives every guest message, reads the descriptions of the worker agents and of their tools, chooses which worker should do each piece of work and writes every reply, with no fixed routing rules;
-- let the Owner build reusable specialized agents, attach them to the fixed worker agents, and connect them to the hotel's own systems through custom tools;
+- work through a Coordinator that receives every guest message, reads the agent catalog, chooses available tools/agents, and writes every reply;
+- let the Owner configure specialized agents and associated tools, subject to the current filesystem-backed Python tool implementation and required security review;
 - show the Owner how the Assistant is performing, and let the SuperAdmin set up hotels, users and approvals.
 
 ### 1.3 Priorities
@@ -63,9 +63,9 @@ The Assistant is a chat widget on the hotel booking website, connected to the Pr
 
 | User | Role |
 |---|---|
-| SuperAdmin | Runs the platform: adds, activates and suspends hotels, manages access, approvals, security settings and the API settings of the main agents' tools |
-| Admin | Staff user for one hotel, added by the Owner: reads chats with personal details hidden |
-| Owner | Owns the hotel, sets up the Assistant, manages hotel information and reviews results |
+| SuperAdmin | Intended platform operator for hotel setup, approvals, and policy settings; the full workflow is not established in current code |
+| Admin | Intended hotel staff user; access and field-level masking must be validated per route |
+| Owner | Hotel user who can access implemented control-panel features such as hotel information, widget configuration, specialized agents, and sessions |
 | Guest | Browses the booking site and asks the Assistant questions |
 
 ### 1.5 Out of scope
@@ -138,7 +138,7 @@ How the Assistant understands the guest, speaks and behaves when it cannot help.
 
 | ID | Requirement | Priority | Check |
 |---|---|---|---|
-| AI-17 | The Supervisor agent shall receive every guest message and decide, step by step, whether to answer, ask one clarifying question, decline an off-topic request or delegate a task to a worker agent, by reading the agent catalog (FR-309): each worker's name and description, and the name and description of each of its tools, which show what the worker is for and what data it can get. It delegates to the worker whose description and tools fit the task (Hotel information, Availability check, Rate plan selection, Meal plan selection, Upselling, Booking or Payment, FR-215). It shall not use a routing table, keywords or an intent classifier (FR-310). Only the Supervisor delegates, and workers never delegate to each other or talk to the guest. A worker returns its result to the Supervisor, which reads it, may delegate again and writes the answer, and shall not ask the guest to repeat details. A worker may also call a specialized agent attached to it to do part of its task, and returns the combined result to the Supervisor (FR-296). Delegations and specialized agent calls per turn are limited (NFR-67). | Must | Right worker reached from the descriptions without repeated questions; no routing table exists; delegation limit stops loops |
+| AI-17 | The Coordinator shall receive every guest message, use the agent catalog and bounded tool loop to answer or call available built-in or specialized agent tools, and write the guest-facing reply. This is the target wording aligned with the current Coordinator runtime; legacy Supervisor/worker attachment requirements elsewhere in this document are superseded by this implementation note. | Must | Catalog-informed tool selection; one guest-facing reply writer; run limits enforced |
 | FR-16 | The Assistant shall understand what the guest wants, such as checking rooms, booking or asking a question. | Must | Correct in at least 90% of test messages |
 | FR-11 | The Assistant shall understand booking details in normal sentences (dates, guests, children, rooms) and ask only for what is missing. | Must | No repeated questions in test chats |
 | FR-13 | The Assistant shall accept corrections ("make it 4 nights") and update its answer. | Must | Updated price shown |
@@ -439,7 +439,7 @@ The Booking agent (FR-215) suggests alternatives and room combinations, shows th
 
 #### 2.8.8 Payment agent
 
-The Payment agent (FR-215, FR-290) is used when payment is needed: the Supervisor delegates to it with the confirmed booking from the Booking agent's result (FR-290). It sends the payment link, returns the hosted payment page for the chat and checks the payment status, using the send payment link and check payment status tools. Only the Payment agent does these. Guests pay on the payment provider's secure hosted page, never by typing card details to the Payment agent or any other agent. The background job, not the agent, keeps checking PayPlus and completes the booking (FR-264).
+The target Payment agent flow is described below. Current code can request a hosted PayPlus session through the PMS. It does not establish successful payment, check status by default, or complete the PMS booking. Those requirements are blocked pending verification of the PMS status and reservation contracts (ADR-035). Guests must not enter card details into the assistant.
 
 **Payment page**
 
@@ -714,6 +714,13 @@ How text direction, dates, numbers, currency and time are shown for each guest a
 ---
 
 ## 4. Limitations
+
+### 4.1 Current implementation limits
+
+- The supported payment action is hosted PayPlus session creation through the PMS. No card entry, payment-status confirmation, completed booking, or payment recovery should be claimed without a verified status/create/confirm contract and enabled adapter.
+- SRS booking, payment, retention, consent, localization-quality, legal-compliance, role-masking, and full audit/replay requirements are targets unless called out as implemented in the implementation snapshot.
+- Control-panel session and transcript endpoints have different authentication and tenant-scope behavior. A production rollout must verify authorization for each route before relying on the target role model.
+- Specialized tool code is Python written to the backend filesystem. The SRS must not imply those tools are sandbox-isolated or merely declarative integrations.
 
 Limitations are things the system cannot do or must stay within. **LIM** means Limitation.
 

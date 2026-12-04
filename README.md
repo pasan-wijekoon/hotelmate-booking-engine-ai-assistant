@@ -1,314 +1,95 @@
 # HotelMate Booking Engine AI Assistant
 
-conversational AI platform for hotel booking engines — empowering guests to discover rooms, compare rate and meal plans, book seamlessly via PMS integration, and unlock personalized upselling within a governed, secure environment.
+HotelMate is a React chat widget and control panel backed by a FastAPI service. The assistant can answer hotel questions using indexed hotel documents and query PMS data. The repository also contains booking and payment workflow code, but guest reservation writes and payment completion must remain disabled until the PMS contracts are verified (see ADR-035).
 
----
+## Current capabilities
 
-## Features
+- Guest chat streams status, reply, UI, completion, and error events over server-sent events.
+- A Coordinator uses a catalog of seven built-in agents and hotel-specific specialized agents. Specialized agent records are stored in MongoDB; tool source files are stored on the backend filesystem.
+- Hotel information files can be uploaded, approved, and indexed in a local ChromaDB collection using Ollama embeddings.
+- The PMS supplies room, rate, meal-plan, hotel, login, and payment-session data through HTTP APIs.
+- A payment tool can request a hosted PayPlus checkout URL through the PMS. Raw card data is not accepted by this service. Payment status and booking completion are not confirmed features until the PMS contracts are verified.
+- The control panel supports PMS-backed login, hotel information, widget configuration, specialized agents, and chat session review.
+- Langfuse tracing is optional and disabled by default. MongoDB holds sessions, agent state, configuration, and audit/guardrail records.
 
-- **Autonomous Multi-Agent System** — 8 specialized ReAct agents coordinating dynamically via an agent catalog without rigid routing tables or keyword classifiers.
-- **Direct PMS Integration** — Real-time synchronization with HotelMate Property Management System (PMS) for live room availability, dynamic rates, and instant reservations.
-- **Dynamic Upselling & Packages** — Context-aware add-ons (breakfast, spa, airport transfers, room upgrades) presented naturally during checkout.
-- **Enterprise AI Governance** — Built-in Agent Governance Toolkit enforcing input safety filters, tool execution validation, loop thresholds, and output compliance.
-- **Secure Hosted Payments** — Out-of-band payment sessions via PayPlus hosted payment page with asynchronous polling; zero raw credit card data touches the assistant.
-- **Custom Specialized Agents** — Hotel owners can build reusable specialized agents connected to external hotel services (e.g., local tours, wellness, concierge) via custom tools.
-- **Full Observability & Auditing** — End-to-end tracing with Langfuse, token usage metrics, latency tracking, and immutable audit logs.
-- **Guest Privacy & Compliance** — GDPR/CCPA data retention workflows, automatic chat transcript emails, and masked guest PII in staff administration panels.
-
----
-
-## Architecture Overview
-
-The platform is designed around a **7-Layer Architecture** decoupling user presentation from autonomous agent execution, governance policies, and external hotel services:
+## Architecture
 
 ```mermaid
-flowchart TD
-    L1["Layer 1: Presentation (Guest Chat Widget & Admin Control Panel)"]
-    L2["Layer 2: Security Gate (Origin, Rate Limit & Injection Filters)"]
-    L3["Layer 3: Agentic AI Service (Microsoft Agent Framework + ReAct Agents)"]
-    L4["Layer 4: Governance (Agent Governance Toolkit & Policy Engine)"]
-    L5["Layer 5: Tools & Actions (PMS Connectors, Custom Tools, PayPlus Poller)"]
-    L6["Layer 6: Data & External Services (PMS APIs, PayPlus, NVIDIA NIM, Ollama embeddings)"]
-    L7["Layer 7: Persistence (MongoDB Sessions, Config & Audit Stores)"]
-
-    L1 --> L2 --> L3 --> L4 --> L5 --> L6
-    L3 -. State & Audit .-> L7
+flowchart LR
+    Browser[React guest widget and control panel] --> API[FastAPI routes]
+    API --> Runtime[Per-chat Coordinator process]
+    Runtime --> LLM[NVIDIA NIM chat API]
+    Runtime --> Tools[Governed tools]
+    Tools --> PMS[HotelMate PMS APIs]
+    Tools --> RAG[ChromaDB hotel index]
+    RAG --> Embed[Ollama embeddings]
+    API --> Mongo[(MongoDB)]
+    Runtime -. optional sanitized traces .-> LF[Langfuse]
+    PMS --> PayPlus[Hosted PayPlus checkout]
 ```
 
----
+The Coordinator is the single guest-facing reply writer. It reasons over a catalog and invokes tools; specialized agents are runtime-created from live MongoDB records. Governance checks include prompt-injection detection, tool and state validation, bounded execution, masking, and reply fact checks. See the [DFD](documentations/Hotelmate_Booking_Engine_AI_Assistant_DFD.md) and [ADR](documentations/Hotelmate_Booking_Engine_AI_Assistant_ADR.md) for detail.
 
-## Tech Stack
+## Technology
 
-| Layer | Technology |
+| Area | Implementation |
 |---|---|
-| **Presentation** | React (Embeddable Guest Widget & Control Panel Dashboard) |
-| **Agentic AI Core** | Python + Microsoft Agent Framework (ReAct pattern) |
-| **LLM Reasoning** | NVIDIA NIM cloud model |
-| **RAG Embeddings** | Ollama embedding model |
-| **Governance & Safety** | Agent Governance Toolkit (Rule-based Pre/Post Filters) |
-| **Database** | MongoDB (Chat Sessions, Configuration & Audit Stores) |
-| **Knowledge Base** | Vector DB / Embedding Store (Hotel Information RAG) |
-| **Observability** | Langfuse (Agent Runs, Tool Calls & Traceability) |
-| **External Integrations** | HotelMate PMS REST APIs & PayPlus Hosted Gateway |
+| Frontend | React 19, TypeScript, Vite |
+| Backend | Python 3.12+, FastAPI, Microsoft Agent Framework |
+| Chat model | NVIDIA NIM, OpenAI-compatible API |
+| Hotel information retrieval | ChromaDB with Ollama embeddings |
+| Persistence | MongoDB with Beanie/PyMongo |
+| Integrations | HotelMate PMS; hosted PayPlus checkout created by PMS |
+| Optional observability | Langfuse |
 
----
+## Requirements
 
-## Core ReAct Agents
+- Python 3.12 or newer and `uv`
+- Node.js compatible with the Vite version in `frontend/package-lock.json`
+- MongoDB
+- NVIDIA NIM API key for chat
+- Ollama and the configured embedding model for hotel-information indexing
+- PMS API URL and access token for PMS-backed features
 
-The assistant relies on eight independent, collaborative ReAct (Reasoning + Acting) agents:
+## Run locally
 
-| Agent | Responsibility | Key Tools |
-|---|---|---|
-| **Welcome Agent** | Greets guests, reads the dynamic agent catalog, and initiates routing | `inspect_catalog`, `handoff` |
-| **Hotel Information Agent** | Answers questions regarding hotel amenities, policies, and location | `query_hotel_rag`, `get_amenities` |
-| **Availability Check Agent** | Verifies real-time room availability for requested dates and occupancy | `check_pms_availability` |
-| **Rate Plan Selection Agent** | Compares non-refundable, flexible, and promotional rate options | `get_rate_plans` |
-| **Meal Plan Selection Agent** | Details and attaches meal packages (room-only, B&B, half-board, all-inclusive) | `get_meal_plans` |
-| **Upselling Agent** | Recommends contextually relevant extras (airport pickup, spa vouchers) | `get_packages`, `quote_package` |
-| **Booking Agent** | Collects reservation guest details and registers bookings in the PMS | `create_pms_reservation` |
-| **Payment Agent** | Generates secure PayPlus payment sessions and monitors transaction confirmation | `create_payplus_session`, `poll_payment_status` |
+### Backend
 
----
-
-## Getting Started
-
-> Run all commands from inside `backend` or `frontend` — not from the repo root.
-
-### Prerequisites
-
-- **Python**: 3.11 or higher
-- **Node.js**: 18.x or higher
-- **MongoDB**: 6.0+ instance
-- **Ollama**: Installed and running locally (`ollama run mistral` or preferred model)
-
----
-
-### Backend (Agentic AI Service)
-
-```bash
+```powershell
 cd backend
-python -m venv .venv
-
-# On Linux/macOS:
-source .venv/bin/activate
-# On Windows (PowerShell):
-.venv\Scripts\Activate.ps1
-
-pip install -r requirements.txt
-python main.py
+uv sync
+Copy-Item .env.example .env
+uv run start
 ```
 
-Create a `.env` file in `backend/` using `.env.example` as reference:
+The backend defaults to `127.0.0.1:8000`; set `HOST` and `PORT` in `backend/.env` as needed. `backend/pyproject.toml` is the dependency source of truth. Configure `NVIDIA_API_KEY`, `MONGODB_URL`, `MONGODB_DB_NAME`, and PMS settings in `.env`. See [backend/.env.example](backend/.env.example).
 
-```env
-PORT=8000
-NODE_ENV=development
+### Frontend
 
-# Database
-MONGO_URI=mongodb://localhost:27017/hotelmate_ai
-
-# NVIDIA chat
-NVIDIA_API_KEY=
-NVIDIA_MODEL=mistralai/mistral-large-4-1t-a52b
-NVIDIA_BASE_URL=https://integrate.api.nvidia.com/v1
-
-# Ollama vector embeddings only
-OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_EMBEDDING_MODEL=nomic-embed-text
-
-# PMS Integration
-HotelMate_PMS_BASE_URL=https://api.hotelmate.example.com
-HotelMate_PMS_ACCESS_TOKEN=your_hotelmate_pms_token
-
-# Observability
-LANGFUSE_ENABLED=true
-LANGFUSE_PUBLIC_KEY=your_langfuse_public_key
-LANGFUSE_SECRET_KEY=your_langfuse_secret_key
-LANGFUSE_BASE_URL=https://cloud.langfuse.com
-```
-
-Langfuse tracing is disabled by default; set `LANGFUSE_ENABLED=true` and provide
-both keys to enable it. Inputs and outputs are sanitized before export.
-
-The Payment agent currently creates hosted PayPlus sessions through
-`POST /api/payplus/payment-session`. It does not accept card details, process
-webhooks, poll payment status, or create the PMS booking after payment; those
-flows require additional provider contracts and orchestration.
-
----
-
-### Frontend (Widget & Control Panel)
-
-```bash
+```powershell
 cd frontend
-npm install
+npm ci
+Copy-Item .env.example .env
 npm run dev
 ```
 
-Platform targets:
-- Development Server: `npm run dev`
-- Production Build: `npm run build`
-- Preview Build: `npm run preview`
+The frontend reads `VITE_BACKEND_API_BASE_URL` and `VITE_PMS_API_BASE_URL`. Available scripts are `dev`, `build`, `lint`, and `preview`.
 
+## API and integration notes
 
-> ```
----
+- Chat stream: `POST /api/chat/stream` (SSE).
+- LLM health: `GET /api/health/llm`.
+- The payment adapter calls PMS `GET /api/hotelipg` and `POST /api/payplus/payment-session`; the PMS response must provide an HTTPS checkout URL in `data.link`.
+- Do not treat a redirect as authoritative payment confirmation. Do not report a completed reservation based on the unverified reservation endpoints. See [ADR-035](documentations/Hotelmate_Booking_Engine_AI_Assistant_ADR.md#adr-035-map-guest-tools-to-verified-pms-api-contracts).
 
 ## Documentation
 
-Comprehensive design and requirement specifications are maintained under [`documentations/`](documentations/):
-
-- **Software Requirements Specification**: [`documentations/Hotelmate_Booking_Engine_AI_Assistant_SRS.md`](documentations/Hotelmate_Booking_Engine_AI_Assistant_SRS.md)
-- **Data Flow & Technical Design**: [`documentations/Hotelmate_Booking_Engine_AI_Assistant_DFD.md`](documentations/Hotelmate_Booking_Engine_AI_Assistant_DFD.md)
-- **Architecture Diagrams**: [`documentations/assets/DFD/`](documentations/assets/DFD/)
-
----
+- [SRS](documentations/Hotelmate_Booking_Engine_AI_Assistant_SRS.md): target requirements with current implementation status.
+- [DFD](documentations/Hotelmate_Booking_Engine_AI_Assistant_DFD.md): current architecture, data flows, and explicitly marked target flows.
+- [ADR](documentations/Hotelmate_Booking_Engine_AI_Assistant_ADR.md): decisions, proposals, and contract constraints.
+- [Database design](documentations/Hotelmate_Database_Design.md)
+- [DFD diagrams](documentations/assets/DFD/)
 
 ## License
 
-This project is licensed under the terms of the [MIT License](License).
-
-
----
-
-## Troubleshooting LLM Issues
-
-If you experience chat delays, timeouts, or error messages when sending messages, use this checklist to diagnose and resolve LLM connectivity issues.
-
-### Quick Diagnosis
-
-1. **Check LLM Health Status**
-   ```bash
-   curl http://localhost:5000/api/health/llm
-   ```
-   This endpoint returns the current LLM configuration and connectivity status.
-
-2. **Review Backend Logs**
-   When the backend starts, it validates LLM connectivity and logs the results:
-   ```
-   ✅ NVIDIA NIM is healthy and responding
-   ```
-   or
-   ```
-   ❌ NVIDIA configuration error: llm_auth: NVIDIA authentication failed
-   ```
-
-### Common Error Codes & Solutions
-
-| Error Code | Meaning | Solution |
-|---|---|---|
-| `llm_auth` | API authentication failed | Check `NVIDIA_API_KEY` in `backend/.env`<br>Verify it at the NVIDIA NIM portal |
-| `llm_rate_limit` | Too many requests | Wait 1-2 minutes and try again<br>Consider upgrading to paid tier for higher limits |
-| `llm_unavailable` | Network/connectivity issue | Check internet connection and NVIDIA NIM availability |
-| `llm_timeout` | Request took too long | Retry; check your network latency and run timeout settings |
-| `llm_server_error` | NVIDIA service issue | Wait a few minutes and retry |
-| `worker_error` | Backend processing error | Check backend logs for details<br>Restart the backend service |
-
-### Configuration Checklist
-
-#### For NVIDIA Cloud LLM
-
-1. **Verify .env configuration** (`backend/.env`):
-   ```env
-   NVIDIA_API_KEY=your-nvidia-api-key
-   NVIDIA_MODEL=mistralai/mistral-large-4-1t-a52b
-   NVIDIA_BASE_URL=https://integrate.api.nvidia.com/v1
-   ```
-
-2. **Validate API key**:
-   - Visit [openrouter.ai/keys](https://openrouter.ai/keys)
-   - Ensure your key is active and has available credits
-   - Check rate limits for free tier models
-
-3. **Test connectivity**:
-   ```bash
-   curl https://openrouter.ai/api/v1/models \
-     -H "Authorization: Bearer YOUR_API_KEY"
-   ```
-
-#### For Ollama RAG Embeddings
-
-1. **Verify .env configuration** (`backend/.env`):
-   ```env
-   OLLAMA_BASE_URL=http://localhost:11434
-   OLLAMA_EMBEDDING_MODEL=nomic-embed-text
-   ```
-
-2. **Check Ollama is running**:
-   ```bash
-   ollama list
-   ollama ps
-   ```
-
-3. **Ensure model is available**:
-   ```bash
-   ollama pull mistral  # or your configured model
-   ```
-
-4. **Test Ollama API**:
-   ```bash
-   curl http://localhost:11434/api/tags
-   ```
-
-### Error Message Examples
-
-**User sees**: "Service configuration error. Please contact support."
-- **Cause**: NVIDIA API key is missing or invalid
-- **Fix**: Set `NVIDIA_API_KEY` in `backend/.env`
-
-**User sees**: "AI service temporarily unavailable. Please try again shortly."
-- **Cause**: Network connectivity issue or NVIDIA NIM is down
-- **Fix**: Check internet connection and NVIDIA service status
-
-**User sees**: "Too many requests right now. Please wait a moment and try again."
-- **Cause**: Rate limit exceeded (common with free tier)
-- **Fix**: Wait 1-2 minutes; consider paid tier for higher limits
-
-**User sees**: "The AI is taking longer than usual. Please try again."
-- **Cause**: Turn exceeded its configured timeout
-- **Fix**: Retry the request; consider using a paid model for faster responses
-
-### Advanced Debugging
-
-1. **Enable detailed logging**:
-   Logs are written to console by default. Look for lines like:
-   ```
-   [ERROR] backend.coordinator.llm: NVIDIA HTTP 401 error: ...
-   [ERROR] backend.coordinator.coordinator_agent: LLM error for session ...: llm_auth
-   ```
-
-2. **Inspect worker process errors**:
-   If chat sessions fail to start, check for:
-   ```
-   [ERROR] Unable to start chat worker for session ...
-   ```
-
-3. **Monitor network requests**:
-   Use browser DevTools Network tab to inspect:
-   - POST `/api/chat/stream` - Should return SSE events
-   - Look for `event: error` with specific error codes
-
-### Chat and Embedding Providers
-
-Chat uses NVIDIA NIM only. Ollama is used only to generate RAG embeddings for indexed hotel information.
-   ```bash
-   # Stop current process (Ctrl+C)
-   python main.py
-   ```
-
-3. **Verify health**:
-   ```bash
-   curl http://localhost:5000/api/health/llm
-   ```
-
-### Getting Help
-
-If issues persist after following this guide:
-
-1. Check the backend console logs for detailed error messages
-2. Test LLM connectivity using the health endpoint
-3. Verify your configuration matches the examples above
-4. Review NVIDIA NIM API status and authentication documentation for API-specific issues
-
-**Note**: The system does NOT automatically fall back between cloud and local modes. Only the configured LLM provider (as set in `.env`) will be used.
-
+See [License](License).
