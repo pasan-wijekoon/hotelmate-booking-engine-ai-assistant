@@ -66,6 +66,7 @@ async def chat_stream_endpoint(payload: StreamChatRequest, request: Request) -> 
         ) from exc
 
     async def sse_event_generator() -> AsyncGenerator[str, None]:
+        yield f"event: status\ndata: {json.dumps({'label': 'typing'})}\n\n"
         # Lock per session so turns are serialized
         async with active_proc.lock:
             completed = False

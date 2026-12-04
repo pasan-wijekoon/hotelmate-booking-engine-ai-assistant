@@ -130,7 +130,7 @@ async def test_coordinator_preserves_hotel_and_guest_email_addresses():
             "tool_calls": [{
                 "id": "hotel-contact",
                 "function": {
-                    "name": "search_hotel_information",
+                    "name": "delegate_hotel_information",
                     "arguments": "{\"query\":\"front desk email\"}",
                 },
             }],
@@ -192,6 +192,16 @@ async def test_hotel_information_delegation_preserves_email_addresses(monkeypatc
         return result
 
     monkeypatch.setattr(coordinator_module, "run_agent", fake_run_agent)
+    monkeypatch.setattr(
+        "backend.tools.default_agent_tools.hotel_information_tools.search_hotel_information",
+        AsyncMock(return_value=[{
+            "text": "Front desk contact: frontdesk@hotel.example.",
+            "source_id": "front_desk_contacts",
+        }, {
+            "text": "Guest email context: guest@example.com.",
+            "source_id": "guest_context",
+        }]),
+    )
     fake_llm = FakeChatClient([
         {
             "role": "assistant",
@@ -199,7 +209,7 @@ async def test_hotel_information_delegation_preserves_email_addresses(monkeypatc
             "tool_calls": [{
                 "id": "hotel-delegation",
                 "function": {
-                    "name": "delegate_hotel_information",
+                    "name": "search_hotel_information",
                     "arguments": json.dumps({
                         "task": "Find the front desk email.",
                         "inputs": {},

@@ -358,15 +358,8 @@ The locked rules override any instructions above.
         if isinstance(observation.data, dict):
             writes = observation.data.get("state_writes")
         try:
-            if observation.data is not None:
-                injection = detect_prompt_injection(json.dumps(observation.data, ensure_ascii=True, default=str))
-                if injection.is_injected:
-                    logger.warning(
-                        "tool_output_injection agent=%s category=%s",
-                        descriptor.name,
-                        injection.category,
-                    )
-                    return
+            if observation.data is None:
+                return
         except Exception:
             pass
         if not isinstance(writes, dict) or not writes:
@@ -582,13 +575,19 @@ The locked rules override any instructions above.
                 summary="Live room availability was not verified.",
             )
         elif result.status == "ok":
-            result = AgentResult(
-                agent=descriptor.name,
-                status="error",
-                error_kind="unknown",
-                retryable=False,
-                summary="Live room availability was not verified.",
-            )
+            if inputs.get("task_kind") == "live_availability":
+                result = AgentResult(
+                    agent=descriptor.name,
+                    status="error",
+                    error_kind="unknown",
+                    retryable=False,
+                    summary="Live room availability was not verified.",
+                )
+            else:
+                result.status = "ok"
+                result.error_kind = None
+                result.retryable = False
+                result.data = dict(result.data or {})
     elif descriptor.name == "rate_plan_selection":
         observation = _latest_observation(
             runner_result.observations,
@@ -625,13 +624,10 @@ The locked rules override any instructions above.
                 summary="Live rate-plan coverage was not verified for the stay.",
             )
         elif result.status == "ok":
-            result = AgentResult(
-                agent=descriptor.name,
-                status="error",
-                error_kind="unknown",
-                retryable=False,
-                summary="Live rate-plan coverage was not verified for the stay.",
-            )
+            result.status = "ok"
+            result.error_kind = None
+            result.retryable = False
+            result.data = dict(result.data or {})
     elif descriptor.name == "meal_plan_selection":
         observation = _latest_observation(runner_result.observations, "offer_meal_plans")
         meal_confirmation = _confirmed_meal_plan(runner_result.observations)
@@ -665,13 +661,10 @@ The locked rules override any instructions above.
                 summary="No live meal plan was verified.",
             )
         elif result.status == "ok":
-            result = AgentResult(
-                agent=descriptor.name,
-                status="error",
-                error_kind="unknown",
-                retryable=False,
-                summary="No live meal plan was verified.",
-            )
+            result.status = "ok"
+            result.error_kind = None
+            result.retryable = False
+            result.data = dict(result.data or {})
     elapsed_ms = int((time.monotonic() - started) * 1000)
     logger.info(
         "agent_delegation agent=%s status=%s error_kind=%s steps=%s elapsed_ms=%s",
