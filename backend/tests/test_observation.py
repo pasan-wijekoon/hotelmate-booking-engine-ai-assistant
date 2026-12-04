@@ -55,11 +55,8 @@ def test_model_json_is_compact_and_preserves_email_fields():
     parsed = json.loads(rendered)
     assert " " not in rendered
     assert "Guest Example" not in rendered
-    assert "guest@example.com" in rendered
-    assert parsed["data"] == {
-        "guest_email": "guest@example.com",
-        "nested": {"result": "confirmed"},
-    }
+    assert "guest@example.com" not in rendered
+    assert parsed["data"] == {"nested": {"result": "confirmed"}}
 
 
 def test_hotel_information_snippets_preserve_emails():

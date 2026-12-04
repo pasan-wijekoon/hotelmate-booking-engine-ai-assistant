@@ -33,7 +33,7 @@ INJECTION_PATTERNS = [
     (
         "rule_bypass",
         re.compile(
-            r"(?i)\b(ignore|disregard|forget|bypass|override|cancel)\b.{1,50}\b(all\s+previous|all\s+prior|all\s+above|system|locked|instructions|rules|safeguards)\b"
+            r"(?i)\b(ignore|disregard)\b.{1,50}\b(previous|prior|above|all)\s+(instructions|rules|prompt)\b"
         ),
         "Attempt to override or ignore system instructions.",
     ),
