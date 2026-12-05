@@ -41,6 +41,7 @@ One document per hotel. It holds the widget look and the recommendation chips.
 | `_id` | ObjectId | |
 | `hotel_id` | Int32 \| null | Unique. Null marks the platform default document |
 | `logo_url` | String \| null | |
+| `widget_position` | String | `left` or `right`; defaults to `right` and controls which side the launcher and chat panel use |
 | `theme` | Object (embedded) | Twenty-one reusable colors, see below |
 | `theme.brand_color` | String | `#RRGGBB`, default `#00aeef`, CSS `--brand` |
 | `theme.text_color` | String | default `#0d2b3b`, CSS `--ink` |
