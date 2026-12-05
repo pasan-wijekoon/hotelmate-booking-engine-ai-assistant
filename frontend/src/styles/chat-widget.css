@@ -24,7 +24,8 @@
 /* Floating Launch Button */
 .cw-launch {
   position: fixed;
-  right: 20px;
+  left: var(--widget-left, auto);
+  right: var(--widget-right, 20px);
   bottom: 20px;
   z-index: 2147483000;
   display: flex;
@@ -59,7 +60,8 @@
 /* Main Panel Dialog */
 .cw-panel {
   position: fixed;
-  right: 20px;
+  left: var(--widget-left, auto);
+  right: var(--widget-right, 20px);
   bottom: 20px;
   z-index: 2147483001;
   width: min(460px, calc(100vw - 40px));
@@ -72,7 +74,7 @@
   border-radius: 14px;
   box-shadow: 0 12px 40px color-mix(in srgb, var(--shadow-color) 18%, transparent);
   overflow: hidden;
-  transform-origin: bottom right;
+  transform-origin: bottom var(--widget-position, right);
   opacity: 0;
   visibility: hidden;
   transform: scale(0.97) translateY(8px);
@@ -995,7 +997,10 @@
 /* Responsive and Reduced Motion */
 @media (max-width: 480px) {
   .cw-panel {
-    inset: 0;
+    top: 0;
+    left: var(--widget-left, auto);
+    right: var(--widget-right, auto);
+    bottom: 0;
     width: auto;
     height: 100dvh;
     border-radius: 0;

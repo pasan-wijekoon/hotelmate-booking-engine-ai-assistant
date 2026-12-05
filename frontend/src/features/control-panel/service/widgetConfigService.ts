@@ -2,6 +2,7 @@ import { BACKEND_API_BASE_URL } from '../../../config/backendApi';
 
 export interface WidgetConfig {
   hotel_name: string;
+  widget_position: 'left' | 'right';
   logo_url: string;
   brand_color: string;
   text_color: string;
@@ -30,6 +31,7 @@ export interface WidgetConfig {
 
 export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
   hotel_name: '',
+  widget_position: 'right',
   logo_url: '',
   brand_color: '#00aeef',
   text_color: '#0d2b3b',
@@ -66,6 +68,7 @@ function parseWidgetConfig(result: unknown): WidgetConfig {
   }
 
   const config = result as Record<string, unknown>;
+  const widgetPosition = config.widget_position ?? 'right';
   const stringKeys = [
     'hotel_name',
     'brand_color',
@@ -98,12 +101,14 @@ function parseWidgetConfig(result: unknown): WidgetConfig {
     || !(typeof config.logo_url === 'string' || config.logo_url === null)
     || !Array.isArray(config.chips)
     || !config.chips.every(chip => typeof chip === 'string')
+    || (widgetPosition !== 'left' && widgetPosition !== 'right')
   ) {
     throw new Error('The server returned an invalid widget configuration.');
   }
 
   return {
     hotel_name: config.hotel_name as string,
+    widget_position: widgetPosition,
     logo_url: typeof config.logo_url === 'string' ? config.logo_url : '',
     brand_color: config.brand_color as string,
     text_color: config.text_color as string,

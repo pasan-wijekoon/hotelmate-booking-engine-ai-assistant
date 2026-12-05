@@ -223,6 +223,23 @@ export function WidgetConfigurationPage() {
             </div>
           </section>
 
+          <section className="wc-section">
+            <h2 className="wc-section-title">Widget position</h2>
+            <p className="wc-section-desc">Choose which side of the screen the chat widget uses.</p>
+            <div className="wc-field">
+              <label className="wc-label" htmlFor="wc-widget-position">Screen side</label>
+              <select
+                id="wc-widget-position"
+                className="wc-input"
+                value={cfg.widget_position}
+                onChange={e => set('widget_position', e.target.value as WidgetConfig['widget_position'])}
+              >
+                <option value="right">Bottom right</option>
+                <option value="left">Bottom left</option>
+              </select>
+            </div>
+          </section>
+
           {/* ── Section: Appearance ─────────────────────────────────────── */}
           <section className="wc-section">
             <h2 className="wc-section-title">Appearance</h2>

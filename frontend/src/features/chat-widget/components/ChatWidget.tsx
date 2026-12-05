@@ -263,6 +263,9 @@ export const ChatWidget: React.FC = () => {
       className="cw"
       id="cw"
       style={{
+        '--widget-left': widgetConfig.widget_position === 'left' ? '20px' : 'auto',
+        '--widget-right': widgetConfig.widget_position === 'right' ? '20px' : 'auto',
+        '--widget-position': widgetConfig.widget_position,
         '--brand-color': widgetConfig.brand_color,
         '--brand': widgetConfig.brand_color,
         '--text-color': widgetConfig.text_color,
