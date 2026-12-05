@@ -40,6 +40,7 @@ class ChatWidgetConfig(MongoBaseModel):
         description="Hotel ID. Null marks the platform default document",
     )
     hotel_name: str = Field(default="", max_length=120)
+    widget_position: str = Field(default="right", pattern=r"^(left|right)$")
     logo_url: Optional[str] = Field(default=None, description="URL of the hotel logo")
     theme: WidgetTheme = Field(default_factory=WidgetTheme)
     greeting: str = Field(
@@ -52,12 +53,14 @@ class ChatWidgetConfig(MongoBaseModel):
 class ChatWidgetConfigCreate(BaseModel):
     hotel_id: Optional[int] = None
     logo_url: Optional[str] = None
+    widget_position: str = Field(default="right", pattern=r"^(left|right)$")
     theme: Optional[WidgetTheme] = Field(default_factory=WidgetTheme)
     chips: Optional[list[RecommendationChip]] = Field(default_factory=list)
 
 
 class ChatWidgetConfigUpdate(BaseModel):
     logo_url: Optional[str] = None
+    widget_position: str = Field(default="right", pattern=r"^(left|right)$")
     theme: Optional[WidgetTheme] = None
     chips: Optional[list[RecommendationChip]] = None
 

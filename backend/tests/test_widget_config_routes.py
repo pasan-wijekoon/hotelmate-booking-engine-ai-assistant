@@ -15,6 +15,13 @@ def test_legacy_widget_document_receives_defaults_for_new_colors():
     assert config.surface_color == "#ffffff"
     assert config.danger_color == "#b3261e"
     assert len(COLOR_KEYS) == 21
+    assert config.widget_position == "right"
+
+
+def test_widget_position_accepts_left_and_rejects_other_values():
+    assert WidgetConfigPayload(widget_position="left").widget_position == "left"
+    with pytest.raises(ValidationError):
+        WidgetConfigPayload(widget_position="center")
 
 
 def test_widget_config_rejects_invalid_palette_color():
@@ -32,11 +39,16 @@ async def test_save_widget_config_persists_complete_palette(monkeypatch):
         "fetch_logged_user_hotels",
         AsyncMock(return_value=[{"hotelID": 12}]),
     )
-    payload = WidgetConfigPayload(surface_color="#123456", send_button_hover_color="#654321")
+    payload = WidgetConfigPayload(
+        surface_color="#123456",
+        send_button_hover_color="#654321",
+        widget_position="left",
+    )
 
-    await widget_config_routes.save_control_panel_widget_config(12, payload, "Bearer token")
+    saved = await widget_config_routes.save_control_panel_widget_config(12, payload, "Bearer token")
 
     update = collection.update_one.await_args.args[1]["$set"]["theme"]
     assert update["surface_color"] == "#123456"
     assert update["send_button_hover_color"] == "#654321"
     assert set(update) == set(COLOR_KEYS)
+    assert saved["widget_position"] == "left"

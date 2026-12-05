@@ -49,6 +49,7 @@ COLOR_KEYS = (
 class WidgetConfigPayload(BaseModel):
     
     hotel_name: str = Field(default="", max_length=120)
+    widget_position: str = Field(default="right", pattern=r"^(left|right)$")
     logo_url: str | None = Field(default=None, max_length=2048)
     brand_color: str = Field(default="#00aeef", pattern=r"^#[0-9a-fA-F]{6}$")
     text_color: str = Field(default="#0d2b3b", pattern=r"^#[0-9a-fA-F]{6}$")
@@ -82,6 +83,7 @@ class WidgetConfigPayload(BaseModel):
         chips = document.get("chips") or []
         return cls(
             hotel_name=document.get("hotel_name", ""),
+            widget_position=document.get("widget_position", "right"),
             logo_url=document.get("logo_url"),
             **{key: theme.get(key, getattr(cls(), key)) for key in COLOR_KEYS},
             greeting=document.get("greeting", DEFAULT_GREETING),
@@ -139,6 +141,7 @@ async def save_control_panel_widget_config(
     if document is None:
         document = ChatWidgetConfigDocument(hotel_id=hotel_id)
     document.hotel_name = config["hotel_name"]
+    document.widget_position = config["widget_position"]
     document.logo_url = config["logo_url"]
     document.theme = {key: config[key] for key in COLOR_KEYS}
     document.greeting = config["greeting"]
