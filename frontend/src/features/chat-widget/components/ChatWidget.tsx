@@ -295,7 +295,13 @@ export const ChatWidget: React.FC = () => {
         '--overlay-color': widgetConfig.overlay_color,
       } as React.CSSProperties}
     >
-      <LaunchButton isOpen={isOpen} logoUrl={widgetConfig.logo_url} onOpen={handleOpen} />
+      <LaunchButton
+        isOpen={isOpen}
+        logoUrl={widgetConfig.logo_url}
+        hotelName={widgetConfig.hotel_name}
+        style={widgetConfig.launcher_style}
+        onOpen={handleOpen}
+      />
 
       <section
         ref={panelRef}
