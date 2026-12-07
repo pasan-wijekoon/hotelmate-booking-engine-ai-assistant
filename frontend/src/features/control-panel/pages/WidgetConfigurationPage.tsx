@@ -224,6 +224,23 @@ export function WidgetConfigurationPage() {
           </section>
 
           <section className="wc-section">
+            <h2 className="wc-section-title">Chat launcher</h2>
+            <p className="wc-section-desc">Choose how the launcher appears to guests.</p>
+            <div className="wc-field">
+              <label className="wc-label" htmlFor="wc-launcher-style">Launcher style</label>
+              <select
+                id="wc-launcher-style"
+                className="wc-input"
+                value={cfg.launcher_style}
+                onChange={e => set('launcher_style', e.target.value as WidgetConfig['launcher_style'])}
+              >
+                <option value="icon">Logo only</option>
+                <option value="icon_text">Logo with Text</option>
+              </select>
+            </div>
+          </section>
+
+          <section className="wc-section">
             <h2 className="wc-section-title">Widget position</h2>
             <p className="wc-section-desc">Choose which side of the screen the chat widget uses.</p>
             <div className="wc-field">
