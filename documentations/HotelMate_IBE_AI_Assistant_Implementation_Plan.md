@@ -49,20 +49,20 @@ The documents are mostly consistent, but the following need an owner and a decis
 | O-02 | Tentative reservation actually reduces availability (`sold` / `available-rooms`) | D-70 reserve-first design (D-130 test order) | HotelMate + QA | Phase 5 |
 | O-49 | Atlas tier/region/PITR/pool, Weaviate plan/tenant limits, GridFS size cap | Sizing, cost, deployment | DevOps | Phase 1 |
 
-### 2.2 Document and prototype inconsistencies
+### 2.2 Document and prototype inconsistencies (Resolved)
 
-| # | Conflict | Proposed resolution |
+| # | Conflict | Resolution |
 |---|---|---|
-| C-1 | DFD D-89 says shared async workers with lease; DFD 3.10.3 text and DCU quota describe 1 OS process per hotel with a bounded thread pool | Decide one. Recommended: shared async workers with lease and data-access-layer isolation for v1 (matches D-89, lower cost); keep Daily Compute Units as a metering feature only. Update DFD wording. |
-| C-2 | SRS E8-T03: default language fixed to English, Owner cannot change. DFD 11 and DB `hotel_settings.default_language`: Owner sets it. Prototype widget has `defaultLanguage` setting | Follow SRS (fixed English default, adapt to guest). Remove Owner setting from panel and schema or mark read-only. |
-| C-3 | DFD D-149: default micro assistants/helpers are code-level. Prototype SuperAdmin "Default Catalog" lists them with editable overrides | Catalog page becomes read-only listing (name, version, helpers) plus PMS API override editor only (E11). |
-| C-4 | Prototype shows "Hotel Token Caps" with 1.2M monthly / 50k daily; DFD 12.5 starting guard is 20M tokens/day | Make caps data-driven from `hotels.ai_monthly_token_quota` / `ai_daily_token_cap`; confirm real model prices to set defaults. |
-| C-5 | Prototype currency mix: widget uses LKR with USD→LKR upsell conversion; panel mock uses USD | Single hotel currency per hotel from PMS (D-12); demo data only. |
-| C-6 | Prototype Custom Helper form keeps `mapping`/legacy response variable fields in seed data; SRS E4-T12 removes Response Variable Mapping | Drop mapping from schema and UI; helper returns code-defined output. |
-| C-7 | DFD 3.10.3 says `ThreadPoolExecutor` per hotel process; DB doc and API design assume async/await throughout | Async I/O; thread pool only for blocking work (PDF parsing runs in `jobs`). |
-| C-8 | Prototype widget UI states use per-session "Rate this chat" and per-message thumbs (matches DB `ratings.kind`) | Keep; ensure stored in `ratings` with `thumb`/`csat`. |
-| C-9 | Widget file shows `PMS` demo OTP code displayed in UI | Production: OTP only by email via helper 15; remove demo display behind a dev flag. |
-| C-10 | DB doc `hotels.ai_daily_token_cap` default 20M vs DFD per-session caps 60 calls/200k tokens | Both apply: session cap and hotel daily/monthly cap. |
+| C-1 | DFD D-89 says shared async workers with lease; DFD 3.10.3 text and DCU quota describe 1 OS process per hotel with a bounded thread pool | **Resolved:** Use 1 OS process per hotel with bounded thread pool (DFD 3.10.3). |
+| C-2 | SRS E8-T03: default language fixed to English, Owner cannot change. DFD 11 and DB `hotel_settings.default_language`: Owner sets it. Prototype widget has `defaultLanguage` setting | **Resolved:** Follow SRS (fixed English default, adapt to guest). Remove Owner setting from panel and schema or mark read-only. |
+| C-3 | DFD D-149: default micro assistants/helpers are code-level. Prototype SuperAdmin "Default Catalog" lists them with editable overrides | **Resolved:** Catalog page becomes read-only listing (name, version, helpers) plus PMS API override editor only (E11). |
+| C-4 | Prototype shows "Hotel Token Caps" with 1.2M monthly / 50k daily; DFD 12.5 starting guard is 20M tokens/day | **Resolved:** Make caps data-driven from `hotels.ai_monthly_token_quota` / `ai_daily_token_cap`; confirm real model prices to set defaults. |
+| C-5 | Prototype currency mix: widget uses LKR with USD→LKR upsell conversion; panel mock uses USD | **Resolved:** Single hotel currency per hotel from PMS (D-12); demo data only. |
+| C-6 | Prototype Custom Helper form keeps `mapping`/legacy response variable fields in seed data; SRS E4-T12 removes Response Variable Mapping | **Resolved:** Keep response variable mapping in schema and UI. |
+| C-7 | DFD 3.10.3 says `ThreadPoolExecutor` per hotel process; DB doc and API design assume async/await throughout | **Resolved:** Use `ThreadPoolExecutor` per hotel process for all work (aligns with C-1). |
+| C-8 | Prototype widget UI states use per-session "Rate this chat" and per-message thumbs (matches DB `ratings.kind`) | **Resolved:** Keep; ensure stored in `ratings` with `thumb`/`csat`. |
+| C-9 | Widget file shows `PMS` demo OTP code displayed in UI | **Resolved:** Production: OTP only by email via helper 15; gate demo display behind a dev flag. |
+| C-10 | DB doc `hotels.ai_daily_token_cap` default 20M vs DFD per-session caps 60 calls/200k tokens | **Resolved:** Only hotel daily/monthly cap applies. |
 
 Record each resolution as an ADR in `/docs/adr/` (see section 4).
 
