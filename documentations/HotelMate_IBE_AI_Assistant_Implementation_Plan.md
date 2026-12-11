@@ -91,35 +91,39 @@ Three roles from one image: `api`, `worker`, `jobs` (DFD 3.10.2). Process-level 
 
 ## 4. Repository and engineering setup
 
-### 4.1 Monorepo layout
+### 4.1 Project layout
 
 ```
-hotelmate-ibe-ai/
-├─ apps/
-│  ├─ backend/                 # Python modular monolith (api, worker, jobs)
-│  │  ├─ app/
-│  │  │  ├─ api/               # FastAPI routers: widget, control, platform, internal
-│  │  │  ├─ core/              # config, context (contextvars), errors, logging
-│  │  │  ├─ data/              # Beanie models, scoped data-access layer, migrations
-│  │  │  ├─ gateway/           # outbound gateway, action gate, mode registry, egress client
-│  │  │  ├─ helpers/           # 18 default nano helpers (+ helper 17 code-only)
-│  │  │  ├─ assistants/        # 6 default micro assistants + rule workflows
-│  │  │  ├─ agent/             # router, planner, verifier, supervisor, plan library, checks
-│  │  │  ├─ booking/           # BL-01..BL-15 pure-rules modules, state machine
-│  │  │  ├─ rag/               # ingestion, embeddings, weaviate wrapper, search
-│  │  │  ├─ custom/            # custom registry, versions, sandbox runner
-│  │  │  ├─ jobs/              # job handlers, sweeps, leases
-│  │  │  └─ auth/              # control login, JWT, role dependencies
-│  │  ├─ tests/ (unit, rules, replay, isolation, contract, e2e)
-│  │  └─ Dockerfile
-│  ├─ widget/                  # React widget (build budget < 150 KB compressed)
-│  └─ control-panel/           # React app: hotel panel + SuperAdmin console
-├─ packages/
-│  ├─ ui-contracts/            # A2UI component schemas, SSE event types (shared TS + Pydantic)
-│  └─ design-tokens/           # 12 branding tokens
-├─ ops/                        # container manifests, proxy allow-list, CI templates, runbooks
-├─ eval/                       # evaluation sets (≥300 cases, 6 languages), replay tool
-└─ docs/ (adr/, api/, runbooks/)
+hotelmate-booking-engine-ai-assistant/
+├─ backend/                      # Python modular monolith (api, worker, jobs)
+│  ├─ src/backend/
+│  │  ├─ agents/                 # router, planner, verifier, supervisor, plan library, checks
+│  │  ├─ api/                    # FastAPI routers: widget, control, platform, internal
+│  │  ├─ assistants/             # 6 default micro assistants + rule workflows
+│  │  ├─ authentication/         # control login, JWT, role dependencies
+│  │  ├─ core/                   # config, context (contextvars), errors, logging
+│  │  ├─ custom/                 # custom registry, versions, sandbox runner
+│  │  ├─ data/                   # Beanie models, scoped data-access layer, migrations
+│  │  ├─ gateway/                # outbound gateway, action gate, mode registry, egress client
+│  │  ├─ helpers/                # 18 default nano helpers (+ helper 17 code-only)
+│  │  ├─ jobs/                   # job handlers, sweeps, leases
+│  │  ├─ rag/                    # ingestion, embeddings, weaviate wrapper, search
+│  │  └─ workflows/              # BL-01..BL-15 pure-rules modules, state machine
+│  ├─ tests/                     # unit, rules, replay, isolation, contract, e2e
+│  └─ pyproject.toml
+├─ frontend/                     # React + Vite + TypeScript frontend
+│  ├─ src/
+│  │  ├─ features/
+│  │  │  ├─ chatwidget/          # React widget (build budget < 150 KB compressed)
+│  │  │  └─ control-panel/       # Hotel panel + SuperAdmin console
+│  │  ├─ App.tsx
+│  │  └─ main.tsx
+│  ├─ public/
+│  ├─ package.json
+│  ├─ vite.config.ts
+│  └─ tsconfig.json
+├─ documentations/               # SRS, DFD, Database Design, Implementation Plan
+└─ market-research/              # Market research artifacts
 ```
 
 ### 4.2 Standards (set in Week 1)
