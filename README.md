@@ -1,159 +1,62 @@
-# HotelMate Booking Engine AI Assistant
+# HotelMate IBE AI Assistant
 
-conversational AI platform for hotel booking engines — empowering guests to discover rooms, compare rate and meal plans, book seamlessly via PMS integration, and unlock personalized upselling within a governed, secure environment.
+An AI chat assistant built into the hotel Internet Booking Engine (IBE). Guests can check availability and rates, ask questions, and complete a booking and payment without leaving the chat.
 
----
+## Overview
 
-## Features
+The assistant serves multiple hotels (tenants). It reads each hotel's live rooms, rates and bookings from the hotel's property management system (PMS) and takes payment through PayPlus. Hotels configure it through a control panel, and the HotelMate platform team manages and verifies the AI components that run for guests.
 
-- **Autonomous Multi-Agent System** — 8 specialized ReAct agents coordinating dynamically via an agent catalog without rigid routing tables or keyword classifiers.
-- **Direct PMS Integration** — Real-time synchronization with HotelMate Property Management System (PMS) for live room availability, dynamic rates, and instant reservations.
-- **Dynamic Upselling & Packages** — Context-aware add-ons (breakfast, spa, airport transfers, room upgrades) presented naturally during checkout.
-- **Enterprise AI Governance** — Built-in Agent Governance Toolkit enforcing input safety filters, tool execution validation, loop thresholds, and output compliance.
-- **Secure Hosted Payments** — Out-of-band payment sessions via PayPlus hosted payment page with asynchronous polling; zero raw credit card data touches the assistant.
-- **Custom Specialized Agents** — Hotel owners can build reusable specialized agents connected to external hotel services (e.g., local tours, wellness, concierge) via custom tools.
-- **Full Observability & Auditing** — End-to-end tracing with Langfuse, token usage metrics, latency tracking, and immutable audit logs.
-- **Guest Privacy & Compliance** — GDPR/CCPA data retention workflows, automatic chat transcript emails, and masked guest PII in staff administration panels.
+## Scope
+ 
+**First version:** IBE chat channel only.
+ 
+**Future:** WhatsApp, Facebook Messenger, Telegram, inbound email, voice, and CRM integration (Salesforce, HubSpot).
 
----
+## Key Features
 
-## Architecture Overview
+- **Conversational booking and payment:** full booking flow in chat, with PayPlus payment and email confirmation.
+- **Live availability and rates:** real-time PMS data, alternatives for sold-out dates, meal plans, packages and upsells.
+- **Rich chat elements:** quick replies, room carousel, date picker, guest selector, booking summary and payment button.
+- **Micro assistants and nano helpers:** default ones are provided by the platform; hotels can build custom ones, which run only after SuperAdmin verification.
+- **Grounded answers:** replies come only from hotel information and live data, and every price is checked against the PMS.
+- **Multilingual:** English, Sinhala, Tamil, German, French and Lithuanian.
+- **Conversion tools:** abandoned-booking recovery emails, payment reminders and lead capture.
+- **Branding:** colours, logo, persona and welcome messages.
+- **Privacy and audit:** consent, data export and deletion, retention policies, and system and AI agent audit logs.
 
-The platform is designed around a **7-Layer Architecture** decoupling user presentation from autonomous agent execution, governance policies, and external hotel services:
-
-```mermaid
-flowchart TD
-    L1["Layer 1: Presentation (Guest Chat Widget & Admin Control Panel)"]
-    L2["Layer 2: Security Gate (Origin, Rate Limit & Injection Filters)"]
-    L3["Layer 3: Agentic AI Service (Microsoft Agent Framework + ReAct Agents)"]
-    L4["Layer 4: Governance (Agent Governance Toolkit & Policy Engine)"]
-    L5["Layer 5: Tools & Actions (PMS Connectors, Custom Tools, PayPlus Poller)"]
-    L6["Layer 6: Data & External Services (PMS APIs, PayPlus, Ollama LLM, Langfuse)"]
-    L7["Layer 7: Persistence (MongoDB Sessions, Config & Audit Stores)"]
-
-    L1 --> L2 --> L3 --> L4 --> L5 --> L6
-    L3 -. State & Audit .-> L7
-```
-
----
-
-## Tech Stack
-
-| Layer | Technology |
+## Roles
+ 
+| Role | Responsibility |
 |---|---|
-| **Presentation** | React (Embeddable Guest Widget & Control Panel Dashboard) |
-| **Agentic AI Core** | Python + Microsoft Agent Framework (ReAct pattern) |
-| **LLM Reasoning** | Ollama (Local Self-Hosted LLM) |
-| **Governance & Safety** | Agent Governance Toolkit (Rule-based Pre/Post Filters) |
-| **Database** | MongoDB (Chat Sessions, Configuration & Audit Stores) |
-| **Knowledge Base** | Vector DB / Embedding Store (Hotel Information RAG) |
-| **Observability** | Langfuse (Agent Runs, Tool Calls & Traceability) |
-| **External Integrations** | HotelMate PMS REST APIs & PayPlus Hosted Gateway |
+| Guest | Chats, checks rates, books and pays |
+| Admin | Manages hotel information, assistants, conversations and leads |
+| Owner | Sets policies, branding and controls |
+| SuperAdmin | Verifies and enables custom components, manages platform defaults |
 
----
+## Integrations
+ 
+- Hotel PMS (availability, rates, bookings)
+- PayPlus (payment page; its result is the source of truth for payment status)
+- Email service (confirmations, transcripts, one-time codes, reminders)
+- AI service
 
-## Core ReAct Agents
-
-The assistant relies on eight independent, collaborative ReAct (Reasoning + Acting) agents:
-
-| Agent | Responsibility | Key Tools |
-|---|---|---|
-| **Welcome Agent** | Greets guests, reads the dynamic agent catalog, and initiates routing | `inspect_catalog`, `handoff` |
-| **Hotel Information Agent** | Answers questions regarding hotel amenities, policies, and location | `query_hotel_rag`, `get_amenities` |
-| **Availability Check Agent** | Verifies real-time room availability for requested dates and occupancy | `check_pms_availability` |
-| **Rate Plan Selection Agent** | Compares non-refundable, flexible, and promotional rate options | `get_rate_plans` |
-| **Meal Plan Selection Agent** | Details and attaches meal packages (room-only, B&B, half-board, all-inclusive) | `get_meal_plans` |
-| **Upselling Agent** | Recommends contextually relevant extras (airport pickup, spa vouchers) | `get_packages`, `quote_package` |
-| **Booking Agent** | Collects reservation guest details and registers bookings in the PMS | `create_pms_reservation` |
-| **Payment Agent** | Generates secure PayPlus payment sessions and monitors transaction confirmation | `create_payplus_session`, `poll_payment_status` |
-
----
-
-## Getting Started
-
-> Run all commands from inside `backend` or `frontend` — not from the repo root.
-
-### Prerequisites
-
-- **Python**: 3.11 or higher
-- **Node.js**: 18.x or higher
-- **MongoDB**: 6.0+ instance
-- **Ollama**: Installed and running locally (`ollama run mistral` or preferred model)
-
----
-
-### Backend (Agentic AI Service)
-
-```bash
-cd backend
-python -m venv .venv
-
-# On Linux/macOS:
-source .venv/bin/activate
-# On Windows (PowerShell):
-.venv\Scripts\Activate.ps1
-
-pip install -r requirements.txt
-python main.py
-```
-
-Create a `.env` file in `backend/` using `.env.example` as reference:
-
-```env
-PORT=8000
-NODE_ENV=development
-
-# Database
-MONGO_URI=mongodb://localhost:27017/hotelmate_ai
-
-# LLM Reasoning Service
-OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_MODEL=mistral
-
-# PMS Integration
-PMS_API_BASE_URL=https://api.hotelmate.example.com/v1
-PMS_API_KEY=your_hotelmate_pms_key
-
-# Payment Gateway
-PAYPLUS_API_URL=https://api.payplus.example.com
-PAYPLUS_API_KEY=your_payplus_key
-
-# Observability
-LANGFUSE_PUBLIC_KEY=your_langfuse_public_key
-LANGFUSE_SECRET_KEY=your_langfuse_secret_key
-LANGFUSE_HOST=http://localhost:3000
-
-```
-
----
-
-### Frontend (Widget & Control Panel)
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Platform targets:
-- Development Server: `npm run dev`
-- Production Build: `npm run build`
-- Preview Build: `npm run preview`
-
-
-> ```
----
+## Key Constraints
+ 
+- The widget is installed in the IBE only, not on other hotel website pages.
+- Card data never enters the chat, database, logs or AI prompts.
+- Hotel data is isolated per tenant.
+- Custom micro assistants and nano helpers do not run until verified and enabled by the SuperAdmin.
+- Guests cannot modify or cancel bookings in chat; they contact the hotel.
+- If the PMS is unavailable, the assistant cannot quote or book and tells the guest so.
 
 ## Documentation
 
-Comprehensive design and requirement specifications are maintained under [`documentations/`](documentations/):
-
-- **Software Requirements Specification**: [`documentations/Hotelmate_Booking_Engine_AI_Assistant_SRS.md`](documentations/Hotelmate_Booking_Engine_AI_Assistant_SRS.md)
-- **Data Flow & Technical Design**: [`documentations/Hotelmate_Booking_Engine_AI_Assistant_DFD.md`](documentations/Hotelmate_Booking_Engine_AI_Assistant_DFD.md)
-- **Architecture Diagrams**: [`documentations/assets/DFD/`](documentations/assets/DFD/)
-
----
+- `HotelMate_IBE_AI_Assistant_SRS.md`: full requirements specification
+- `HotelMate_IBE_AI_Assistant_DFD.md`: full Design specification
+- `HotelMate_IBE_AI_Assistant_Database_Design.md`: full database design
+- `backend/README.md`: local backend and MongoDB replica-set setup
 
 ## License
+ 
+This project is licensed under the terms described in the [LICENSE](LICENSE) file.
 
-This project is licensed under the terms of the [MIT License](License).
