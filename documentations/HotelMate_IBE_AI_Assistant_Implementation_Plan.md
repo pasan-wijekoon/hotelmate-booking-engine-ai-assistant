@@ -6,7 +6,7 @@
 | Date | 2026-12-11 |
 | Based on | SRS 1.12, DFD and Design Specification 2.47, Database Design 1.4 (MongoDB + Weaviate), `hotelmate_ibe_chat_widget.html` and `hotelmate_ibe_ai_assistant_control_panel.html` prototypes |
 | Audience | Engineering lead, product owner, QA, DevOps |
-| Planning assumption | Team of about 8 (2 backend, 1 AI/agent engineer, 1 platform/DevOps, 2 frontend, 1 QA, 1 lead/PM). Estimated duration 26 weeks to production launch with one pilot hotel. Re-estimate after Phase 0. |
+| Planning assumption | Team of about 8 (2 backend, 1 AI/agent engineer, 1 platform/DevOps, 2 frontend, 1 QA, 1 lead/PM). Re-estimate after Phase 0. |
 
 ---
 
@@ -38,6 +38,8 @@ A rules-first, governed-agent booking assistant embedded in each hotel's IBE, pl
 The documents are mostly consistent, but the following need an owner and a decision. Do not start the dependent work until each is closed.
 
 ### 2.1 Release-gate open items (block features, not the whole project)
+
+Each item below must be closed with recorded evidence (contract test, ADR, or signed spec) before the dependent phase/feature begins.
 
 | ID | Item | Blocks | Owner | Needed by |
 |---|---|---|---|---|
@@ -126,7 +128,7 @@ hotelmate-booking-engine-ai-assistant/
 └─ market-research/              # Market research artifacts
 ```
 
-### 4.2 Standards (set in Week 1)
+### 4.2 Standards
 
 - Python current 3.x, `asyncio` throughout, Pydantic v2, Beanie + PyMongo async (P-44, P-46).
 - Lint rules enforced in CI: no raw collection handle outside the data-access layer; no HTTP client outside gateway; no AI-service call from components registered R (P-41); build fails if a tenant collection lacks a `hotel_id`-led index.
@@ -139,9 +141,9 @@ hotelmate-booking-engine-ai-assistant/
 
 ## 5. Phased plan
 
-Timeline is indicative; phases overlap. Each phase lists deliverables and **exit criteria** that must pass before the phase is closed.
+Each phase lists deliverables and **exit criteria** that must pass before the phase is closed.
 
-### Phase 0 – Foundations and decisions (Weeks 1–2)
+### Phase 0 – Foundations and decisions
 
 **Deliverables**
 - ADRs for C-1…C-10; owners and dates for O-49, O-54…O-58, O-02.
@@ -154,7 +156,7 @@ Timeline is indicative; phases overlap. Each phase lists deliverables and **exit
 
 **Exit criteria:** CI green on a hello-world of all three roles; sandbox PMS calls succeed from the gateway through the egress proxy; ADRs signed.
 
-### Phase 1 – Platform core: data, tenancy, auth, queue (Weeks 2–5)
+### Phase 1 – Platform core: data, tenancy, auth, queue
 
 | Work item | Details | Spec refs |
 |---|---|---|
@@ -184,7 +186,7 @@ Timeline is indicative; phases overlap. Each phase lists deliverables and **exit
 
 **Exit criteria:** an echo workflow flows widget-less (test client) through `api → inbox → worker → outbox → SSE` with lease and fencing proven under fault injection.
 
-### Phase 2 – Gateway, action gate and PMS helpers (Weeks 4–8)
+### Phase 2 – Gateway, action gate and PMS helpers
 
 | Work item | Details |
 |---|---|
@@ -199,7 +201,7 @@ Timeline is indicative; phases overlap. Each phase lists deliverables and **exit
 
 **Exit criteria:** every helper callable in sandbox through the gateway with refusal cases covered; contract tests green; gateway proven to block SSRF and cross-hotel calls.
 
-### Phase 3 – Booking logic as pure rules (Weeks 6–10)
+### Phase 3 – Booking logic as pure rules
 
 Implement BL-01…BL-15 as deterministic, model-free modules with 100% rule-path unit tests (P-40).
 
@@ -216,7 +218,7 @@ Implement BL-01…BL-15 as deterministic, model-free modules with 100% rule-path
 
 **Exit criteria:** oracle tests (brute-force enumeration) show ≥95% recall for alternatives; 0 shown alternatives with forbidden levers; all rule tests deterministic on replay.
 
-### Phase 4 – Agent runtime and guardrails (Weeks 6–11)
+### Phase 4 – Agent runtime and guardrails
 
 | Work item | Details |
 |---|---|
@@ -238,7 +240,7 @@ Implement BL-01…BL-15 as deterministic, model-free modules with 100% rule-path
 
 **Exit criteria:** end-to-end test client completes search → rates → summary → confirm without payment; button events cause 0 model calls; mode-isolation CI check passes; deterministic replay of D2 reproduces rule results byte-for-byte.
 
-### Phase 5 – Booking, payment and confirmation (Weeks 10–14)
+### Phase 5 – Booking, payment and confirmation
 
 Blocked until O-54, O-55, O-56, O-02 are closed.
 
@@ -256,7 +258,7 @@ Blocked until O-54, O-55, O-56, O-02 are closed.
 
 **Exit criteria (all must pass):** no duplicate reservation/payment under worker kill and double-tap; Paid never written without trusted proof (negative tests); unverified payment yields hotel alert and guest template; PMS final state verified on both master and details.
 
-### Phase 6 – Hotel knowledge (RAG) (Weeks 11–15)
+### Phase 6 – Hotel knowledge (RAG)
 
 | Work item | Details |
 |---|---|
@@ -270,7 +272,7 @@ Blocked until O-54, O-55, O-56, O-02 are closed.
 
 **Exit criteria:** isolation test (no cross-tenant chunk), stale-version test, outage fallback, recall@5 target per language on evaluation set.
 
-### Phase 7 – Widget (React) (Weeks 8–16, parallel from Phase 1 API stubs)
+### Phase 7 – Widget (React)
 
 See section 7.1 for the prototype-to-production mapping.
 
@@ -289,7 +291,7 @@ See section 7.1 for the prototype-to-production mapping.
 
 **Exit criteria:** Playwright e2e of the whole guest journey in all six languages (including Sinhala/Tamil fonts), mobile and desktop; compressed bundle report in CI; throttled-mobile load overhead < 1 s.
 
-### Phase 8 – Hotel control panel (Weeks 12–19)
+### Phase 8 – Hotel control panel
 
 See section 7.2 for mapping. Page-by-page backend work:
 
@@ -314,7 +316,7 @@ Every change writes the audit log (`audit_log_YYYY_MM`) with before/after; secre
 
 **Exit criteria:** role matrix tests (Owner vs Admin vs SuperAdmin); every protected route has an explicit role dependency (verified by a route-coverage test); audit completeness test.
 
-### Phase 9 – Custom assistants/helpers and SuperAdmin console (Weeks 15–21)
+### Phase 9 – Custom assistants/helpers and SuperAdmin console
 
 | Work item | Details |
 |---|---|
@@ -332,7 +334,7 @@ Every change writes the audit log (`audit_log_YYYY_MM`) with before/after; secre
 
 **Exit criteria:** malicious-helper test suite (SSRF, secret exfiltration, infinite loop, huge response, import abuse, cross-hotel call) all contained; unapproved/disabled item never runs; edits create new version while last approved keeps running.
 
-### Phase 10 – Conversion, privacy and background jobs (Weeks 14–20)
+### Phase 10 – Conversion, privacy and background jobs
 
 | Work item | Details |
 |---|---|
@@ -347,7 +349,7 @@ Every change writes the audit log (`audit_log_YYYY_MM`) with before/after; secre
 
 **Exit criteria:** "0 records past limit after a run" test; deletion completeness test; restore drill including deletion re-application.
 
-### Phase 11 – Quality, security, performance, launch (Weeks 18–26)
+### Phase 11 – Quality, security, performance, launch
 
 | Stream | Activities |
 |---|---|
