@@ -1,0 +1,18 @@
+{
+  "currencyCode": "LKR",
+  "totalRate": 64000.0,
+  "dailyRates": [
+    {
+      "date": "2026-12-20",
+      "rate": 32000.0,
+      "childRate": 4500.0,
+      "childTotal": 0.0
+    },
+    {
+      "date": "2026-12-21",
+      "rate": 32000.0,
+      "childRate": 4500.0,
+      "childTotal": 4500.0
+    }
+  ]
+}

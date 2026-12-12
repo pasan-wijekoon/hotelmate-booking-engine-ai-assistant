@@ -1,0 +1,14 @@
+[
+  {
+    "roomTypeId": 101,
+    "date": "2026-12-20",
+    "noOfRooms": 10,
+    "sold": 4
+  },
+  {
+    "roomTypeId": 101,
+    "date": "2026-12-21",
+    "noOfRooms": 10,
+    "sold": 5
+  }
+]

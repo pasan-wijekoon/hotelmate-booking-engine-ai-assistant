@@ -1,0 +1,52 @@
+[
+  {
+    "hotelRatePlanID": 201,
+    "title": "Resident Bed & Breakfast",
+    "roomTypeID": 101,
+    "mealPlanID": 2,
+    "rateCodeID": 10,
+    "currencyCode": "LKR",
+    "childRate": 4500.0,
+    "minStay": 1,
+    "finAct": false,
+    "sellMode": "Per Room",
+    "rateMode": "Manual",
+    "primaryOccupancy": 2,
+    "increaseBy": 5000.0,
+    "decreaseBy": 1000.0,
+    "hotelMaster": {
+      "hotelID": 42,
+      "finAct": true,
+      "bankAccountNo": "SECRET-BANK-999",
+      "ownerId": "OWNER-SECRET-1"
+    },
+    "hotelRoomType": {
+      "hotelRoomTypeID": 101,
+      "finAct": true
+    },
+    "hotelRates": [
+      {
+        "rateDate": "2026-12-20",
+        "adultRate": 32000.0,
+        "childRate": 4500.0
+      }
+    ]
+  },
+  {
+    "hotelRatePlanID": 202,
+    "title": "Inactive Seasonal Promo",
+    "roomTypeID": 101,
+    "mealPlanID": 2,
+    "rateCodeID": 11,
+    "currencyCode": "LKR",
+    "childRate": 3000.0,
+    "minStay": 1,
+    "finAct": true,
+    "hotelMaster": {
+      "hotelID": 42,
+      "finAct": false,
+      "bankAccountNo": "SECRET-BANK-999"
+    },
+    "hotelRates": []
+  }
+]

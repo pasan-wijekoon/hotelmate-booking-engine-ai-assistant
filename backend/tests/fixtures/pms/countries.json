@@ -1,0 +1,14 @@
+[
+  {
+    "countryId": 1,
+    "country": "Sri Lanka",
+    "dialCode": "+94",
+    "flagCode": "LK"
+  },
+  {
+    "countryId": 2,
+    "country": "United Kingdom",
+    "dialCode": "+44",
+    "flagCode": "GB"
+  }
+]

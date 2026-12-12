@@ -1,0 +1,20 @@
+[
+  {
+    "hotelRoomTypeID": 101,
+    "roomType": "Deluxe Ocean View",
+    "description": "King bed with ocean balcony",
+    "maxAdult": 3,
+    "maxChild": 2,
+    "maxOccupancy": 4,
+    "finAct": false
+  },
+  {
+    "hotelRoomTypeID": 102,
+    "roomType": "Retired Wing",
+    "description": "Closed for renovation",
+    "maxAdult": 2,
+    "maxChild": 0,
+    "maxOccupancy": 2,
+    "finAct": true
+  }
+]

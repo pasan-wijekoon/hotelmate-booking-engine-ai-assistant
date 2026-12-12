@@ -1,0 +1,19 @@
+[
+  {
+    "packageID": 701,
+    "packageName": "Airport Pickup",
+    "price": 12000.0,
+    "currencyCode": "LKR",
+    "salesAccId": 4010,
+    "description": "Private sedan from CMB",
+    "finAct": false
+  },
+  {
+    "packageID": 702,
+    "packageName": "Archived Spa",
+    "price": 8000.0,
+    "currencyCode": "LKR",
+    "salesAccId": 4011,
+    "finAct": true
+  }
+]

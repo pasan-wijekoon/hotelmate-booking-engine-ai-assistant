@@ -1,0 +1,8 @@
+[
+  {
+    "hotelID": 42,
+    "cutoffDays": 2,
+    "checkInTime": "14:00",
+    "checkOutTime": "12:00"
+  }
+]

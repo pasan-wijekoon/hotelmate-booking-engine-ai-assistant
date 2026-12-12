@@ -1,0 +1,8 @@
+[
+  {
+    "hotelRoomTypeImageID": 5001,
+    "hotelRoomTypeID": 101,
+    "imageURL": "https://cdn.serendib.example/rooms/101-main.jpg",
+    "isDefault": true
+  }
+]

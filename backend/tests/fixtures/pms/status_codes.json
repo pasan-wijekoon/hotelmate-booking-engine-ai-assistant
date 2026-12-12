@@ -1,0 +1,14 @@
+[
+  {
+    "reservationStatusID": 1,
+    "reservationStatus": "Tentative"
+  },
+  {
+    "reservationStatusID": 2,
+    "reservationStatus": "Paid"
+  },
+  {
+    "reservationStatusID": 3,
+    "reservationStatus": "Cancelled"
+  }
+]

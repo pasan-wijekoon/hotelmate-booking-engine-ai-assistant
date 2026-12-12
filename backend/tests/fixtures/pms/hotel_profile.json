@@ -1,0 +1,16 @@
+{
+  "hotelID": 42,
+  "hotelGUID": "11111111-2222-3333-4444-555555555555",
+  "hotelCode": "HM42",
+  "hotelName": "Serendib Bay Resort",
+  "hotelPhone": "+94112223344",
+  "hotelEmail": "reservations@serendib.example",
+  "hotelWeb": "https://serendib.example",
+  "hotelAddress": "42 Galle Road, Colombo",
+  "currencyCode": "LKR",
+  "childAgeMin": 3,
+  "childAgeMax": 11,
+  "ibE_Publish_ResidentRates": true,
+  "ibE_Publish_NonResidentRates": true,
+  "ibE_NotificationEmails": "desk@serendib.example, manager@serendib.example"
+}

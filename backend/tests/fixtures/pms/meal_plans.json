@@ -1,0 +1,18 @@
+[
+  {
+    "mealPlanID": 1,
+    "mealPlan": "Room Only",
+    "shortCode": "RO",
+    "breakfast": false,
+    "lunch": false,
+    "dinner": false
+  },
+  {
+    "mealPlanID": 2,
+    "mealPlan": "Bed & Breakfast",
+    "shortCode": "BB",
+    "breakfast": true,
+    "lunch": false,
+    "dinner": false
+  }
+]
