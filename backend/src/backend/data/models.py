@@ -3,7 +3,7 @@ from typing import Literal
 
 from beanie import Document
 from pydantic import Field
-from pymongo import ASCENDING, DESCENDING
+from pymongo import ASCENDING, DESCENDING, IndexModel
 
 
 def utc_now() -> datetime:
@@ -118,7 +118,7 @@ class Inbox(HotelLinkedModel):
                 ("created_at", ASCENDING),
             ],
             [("hotel_id", ASCENDING), ("status", ASCENDING), ("visible_at", ASCENDING)],
-            {"fields": [("expires_at", ASCENDING)], "expireAfterSeconds": 0},
+            IndexModel([("expires_at", ASCENDING)], expireAfterSeconds=0),
         ]
 
 
@@ -134,7 +134,7 @@ class Outbox(HotelLinkedModel):
         name = "outbox"
         indexes = [
             [("session_id", ASCENDING), ("seq", ASCENDING)],
-            {"fields": [("expires_at", ASCENDING)], "expireAfterSeconds": 0},
+            IndexModel([("expires_at", ASCENDING)], expireAfterSeconds=0),
         ]
 
 
@@ -164,9 +164,9 @@ class ControlSession(Document):
     class Settings:
         name = "control_sessions"
         indexes = [
-            {"fields": ["token_digest"], "unique": True},
-            {"fields": ["session_id"], "unique": True},
-            {"fields": [("expires_at", ASCENDING)], "expireAfterSeconds": 0},
+            IndexModel([("token_digest", ASCENDING)], unique=True),
+            IndexModel([("session_id", ASCENDING)], unique=True),
+            IndexModel([("expires_at", ASCENDING)], expireAfterSeconds=0),
         ]
 
 
@@ -184,7 +184,7 @@ class Hotel(Document):
     class Settings:
         name = "hotels"
         indexes = [
-            {"fields": ["hotel_guid"], "unique": True},
+            IndexModel([("hotel_guid", ASCENDING)], unique=True),
             [("status", ASCENDING), ("offboard_due_at", ASCENDING)],
         ]
 
@@ -196,7 +196,7 @@ class RateBucket(Document):
 
     class Settings:
         name = "rate_buckets"
-        indexes = [{"fields": [("expires_at", ASCENDING)], "expireAfterSeconds": 0}]
+        indexes = [IndexModel([("expires_at", ASCENDING)], expireAfterSeconds=0)]
 
 
 class Job(HotelLinkedModel):
@@ -219,9 +219,9 @@ class Job(HotelLinkedModel):
         name = "jobs"
         indexes = [
             [("status", ASCENDING), ("run_at", ASCENDING)],
-            {"fields": ["dedupe_key"], "unique": True, "sparse": True},
+            IndexModel([("dedupe_key", ASCENDING)], unique=True, sparse=True),
             [("hotel_id", ASCENDING), ("kind", ASCENDING), ("status", ASCENDING)],
-            {"fields": [("expires_at", ASCENDING)], "expireAfterSeconds": 0},
+            IndexModel([("expires_at", ASCENDING)], expireAfterSeconds=0),
         ]
 
 
@@ -272,7 +272,7 @@ class EmailOtp(HotelLinkedModel):
 
     class Settings(HotelLinkedModel.Settings):
         name = "email_otps"
-        indexes = [{"fields": [("expires_at", ASCENDING)], "expireAfterSeconds": 0}]
+        indexes = [IndexModel([("expires_at", ASCENDING)], expireAfterSeconds=0)]
 
 
 class OrchestrationRecord(HotelLinkedModel):
@@ -298,7 +298,7 @@ class OrchestrationRecord(HotelLinkedModel):
                 ("signals", ASCENDING),
                 ("started_at", DESCENDING),
             ],
-            {"fields": [("expires_at", ASCENDING)], "expireAfterSeconds": 0},
+            IndexModel([("expires_at", ASCENDING)], expireAfterSeconds=0),
         ]
 
 
@@ -318,7 +318,7 @@ class RunRecord(HotelLinkedModel):
         indexes = [
             [("hotel_id", ASCENDING), ("kind", ASCENDING), ("started_at", DESCENDING)],
             [("hotel_id", ASCENDING), ("session_id", ASCENDING)],
-            {"fields": [("expires_at", ASCENDING)], "expireAfterSeconds": 0},
+            IndexModel([("expires_at", ASCENDING)], expireAfterSeconds=0),
         ]
 
 
@@ -503,7 +503,7 @@ class OrderReference(HotelLinkedModel):
         name = "order_references"
         indexes = [
             [("hotel_id", ASCENDING), ("order_reference", ASCENDING)],
-            {"fields": [("expires_at", ASCENDING)], "expireAfterSeconds": 0},
+            IndexModel([("expires_at", ASCENDING)], expireAfterSeconds=0),
         ]
 
 
@@ -514,7 +514,7 @@ class LeaderLease(Document):
 
     class Settings:
         name = "leases"
-        indexes = [{"fields": [("expires_at", ASCENDING)], "expireAfterSeconds": 0}]
+        indexes = [IndexModel([("expires_at", ASCENDING)], expireAfterSeconds=0)]
 
 
 # ruff: noqa: RUF012
