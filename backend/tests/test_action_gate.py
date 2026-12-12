@@ -13,6 +13,7 @@ from backend.gateway import (
     GatewayUnavailable,
     Helper,
     Mode,
+    ModeRegistry,
     RefusalReason,
     WriteTarget,
     custom_assistant,
@@ -139,7 +140,7 @@ async def test_read_helper_is_allowed():
 @pytest.mark.parametrize("mode", [Mode.LANGUAGE, Mode.HUMAN])
 async def test_language_and_human_components_cannot_write(mode):
     caller = Caller("x", mode, frozenset(Helper))
-    gate = ActionGate(Store(), callers=[caller])
+    gate = ActionGate(Store(), registry=ModeRegistry([caller]))
     await refused(
         gate.authorize("x", Helper.CREATE_RESERVATION, target()), GateReason.MODE
     )

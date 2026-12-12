@@ -19,6 +19,7 @@ from backend.gateway import (
     GatewayRefused,
     GatewayRequest,
     GatewayUnavailable,
+    ModeRegistry,
     OutboundGateway,
     RefusalReason,
     Scope,
@@ -66,6 +67,12 @@ async def _refused(gateway, request, reason):
 
 def _get(url=f"{PMS}/api/rooms", **kwargs):
     return GatewayRequest("GET", url, **kwargs)
+
+
+@pytest.fixture(autouse=True)
+def component():
+    with ModeRegistry().running("backend"):
+        yield
 
 
 @pytest.fixture
