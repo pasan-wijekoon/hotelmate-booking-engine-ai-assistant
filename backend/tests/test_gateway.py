@@ -338,9 +338,8 @@ async def test_log_line_omits_query_and_secrets(hotel, caplog):
     assert "top-secret" not in caplog.text
 
 
-async def test_private_origins_are_honoured_only_in_development(hotel):
+async def test_private_origins_are_honoured_when_explicitly_configured(hotel):
     settings = {
-        "environment": "development",
         "pms_login_url": "http://localhost:9000/api",
         "egress_allowed_origins": [],
         "egress_private_origins": ["http://localhost:9000"],
@@ -354,8 +353,6 @@ async def test_private_origins_are_honoured_only_in_development(hotel):
         transport=httpx.MockTransport(lambda _r: httpx.Response(200)),
     )
     assert (await gateway.send(_get("http://localhost:9000/x"))).status_code == 200
-    with pytest.raises(ValueError):
-        build_gateway(SimpleNamespace(**{**settings, "environment": "production"}))
 
 
 def _certificate(tmp_path, host):

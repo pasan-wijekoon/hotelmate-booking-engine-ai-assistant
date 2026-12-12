@@ -462,8 +462,7 @@ def build_gateway(settings: Any, **overrides: Any) -> OutboundGateway:
     if settings.pms_login_url:
         allowed.append(settings.pms_login_url)
     private: list[str] = []
-    if settings.environment == "development":
-        private = list(settings.egress_private_origins)
+    private = list(settings.egress_private_origins)
     options: dict[str, Any] = {
         "proxy": settings.egress_proxy_url or None,
         "rate_limiter": TokenBuckets(

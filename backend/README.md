@@ -28,8 +28,7 @@ for an integrated environment.
 All outbound HTTP goes through `backend.gateway`; importing an HTTP client anywhere
 else fails the test suite. The origin of `PMS_SERVICE_URL` is allowed automatically
 and other https origins go in `EGRESS_ALLOWED_ORIGINS`. Every URL must use https,
-except origins listed in `EGRESS_DEVELOPMENT_PRIVATE_ORIGINS` while
-`APPLICATION_ENVIRONMENT=development` (for example a local mock PMS). The backend
+except origins listed in `EGRESS_DEVELOPMENT_PRIVATE_ORIGINS` (for example a local mock PMS). The backend
 refuses to start if another http origin is configured.
 
 ### Generate backend secrets

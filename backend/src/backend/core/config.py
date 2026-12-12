@@ -21,12 +21,6 @@ class Settings(BaseSettings):
             "DATABASE_NAME", "MONGODB_DATABASE", "HOTELMATE_MONGO_DATABASE"
         ),
     )
-    environment: str = Field(
-        default="development",
-        validation_alias=AliasChoices(
-            "APPLICATION_ENVIRONMENT", "APP_ENV", "HOTELMATE_ENVIRONMENT"
-        ),
-    )
     cors_origins: list[str] = Field(
         default_factory=lambda: ["http://127.0.0.1:5173", "http://localhost:5173"],
         validation_alias=AliasChoices(

@@ -80,7 +80,6 @@ async def test_login_uses_swagger_endpoint_and_contract_field_names(
         httpx.Response(200, json={"accessToken": pms_token, "refreshToken": "refresh"})
     )
     settings = SimpleNamespace(
-        environment="production",
         pms_login_url=service_url,
         fernet_key=Fernet.generate_key().decode(),
         control_jwt_ttl_seconds=3600,
@@ -107,7 +106,6 @@ async def test_login_rejection_does_not_return_upstream_body(monkeypatch):
         httpx.Response(401, json={"message": "secret upstream diagnostics"})
     )
     settings = SimpleNamespace(
-        environment="production",
         pms_login_url="https://pms.example/auth/login",
     )
     monkeypatch.setattr(control, "get_settings", lambda: settings)
@@ -133,7 +131,6 @@ async def test_login_rejects_access_token_without_identity_claims(monkeypatch):
     )
     pms_client = _PmsClient(httpx.Response(200, json={"accessToken": pms_token}))
     settings = SimpleNamespace(
-        environment="production",
         pms_login_url="https://pms.example/auth/login",
     )
     monkeypatch.setattr(control, "get_settings", lambda: settings)
@@ -153,7 +150,6 @@ async def test_login_rejects_access_token_without_identity_claims(monkeypatch):
 async def test_login_rejects_non_json_success_response(monkeypatch):
     pms_client = _PmsClient(httpx.Response(200, text="not-json"))
     settings = SimpleNamespace(
-        environment="production",
         pms_login_url="https://pms.example/auth/login",
     )
     monkeypatch.setattr(control, "get_settings", lambda: settings)
@@ -198,7 +194,6 @@ async def test_login_accepts_common_pms_claim_spellings(
     )
     pms_client = _PmsClient(httpx.Response(200, json={"accessToken": pms_token}))
     settings = SimpleNamespace(
-        environment="production",
         pms_login_url="https://api.hotelmate.app",
         fernet_key=Fernet.generate_key().decode(),
         control_jwt_ttl_seconds=3600,
@@ -235,7 +230,6 @@ def _hotel_login_setup(monkeypatch, hotels_response):
     pms_client = _PmsClient(httpx.Response(200, json={"accessToken": pms_token}))
     pms_client.hotels_response = hotels_response
     settings = SimpleNamespace(
-        environment="production",
         pms_login_url="https://api.hotelmate.app",
         fernet_key=Fernet.generate_key().decode(),
         control_jwt_ttl_seconds=3600,
