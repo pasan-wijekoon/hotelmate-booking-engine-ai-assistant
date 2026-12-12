@@ -1,0 +1,78 @@
+from functools import lru_cache
+
+from pydantic import AliasChoices, Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env", extra="ignore"
+    )
+
+    mongo_uri: str = Field(
+        default="mongodb://127.0.0.1:27017",
+        validation_alias=AliasChoices(
+            "DATABASE_CONNECTION_URL", "MONGODB_URI", "HOTELMATE_MONGO_URI"
+        ),
+    )
+    mongo_database: str = Field(
+        default="HotelMate_IBE_AI_ASSISTANT",
+        validation_alias=AliasChoices(
+            "DATABASE_NAME", "MONGODB_DATABASE", "HOTELMATE_MONGO_DATABASE"
+        ),
+    )
+    environment: str = Field(
+        default="development",
+        validation_alias=AliasChoices(
+            "APPLICATION_ENVIRONMENT", "APP_ENV", "HOTELMATE_ENVIRONMENT"
+        ),
+    )
+    cors_origins: list[str] = Field(
+        default_factory=lambda: ["http://127.0.0.1:5173", "http://localhost:5173"],
+        validation_alias=AliasChoices(
+            "ALLOWED_WEB_APP_ORIGINS", "CORS_ORIGINS", "HOTELMATE_CORS_ORIGINS"
+        ),
+    )
+    control_jwt_secret: SecretStr = Field(
+        default=SecretStr("development-only-control-secret-change-me"),
+        validation_alias=AliasChoices(
+            "CONTROL_PANEL_TOKEN_SECRET", "JWT_SECRET", "HOTELMATE_CONTROL_JWT_SECRET"
+        ),
+    )
+    control_jwt_ttl_seconds: int = Field(
+        default=3600,
+        validation_alias=AliasChoices(
+            "CONTROL_PANEL_TOKEN_LIFETIME_SECONDS",
+            "JWT_TTL_SECONDS",
+            "HOTELMATE_CONTROL_JWT_TTL_SECONDS",
+        ),
+    )
+    fernet_key: str = Field(
+        default="",
+        validation_alias=AliasChoices(
+            "PMS_CREDENTIAL_ENCRYPTION_KEY", "FERNET_KEY", "HOTELMATE_FERNET_KEY"
+        ),
+    )
+    pms_login_url: str = Field(
+        default="",
+        validation_alias=AliasChoices(
+            "PMS_SERVICE_URL", "PMS_LOGIN_URL", "HOTELMATE_PMS_LOGIN_URL"
+        ),
+    )
+    server_host: str = Field(
+        default="0.0.0.0",
+        validation_alias=AliasChoices(
+            "BACKEND_SERVER_HOST", "SERVER_HOST", "HOTELMATE_SERVER_HOST"
+        ),
+    )
+    server_port: int = Field(
+        default=8000,
+        validation_alias=AliasChoices(
+            "BACKEND_SERVER_PORT", "SERVER_PORT", "HOTELMATE_SERVER_PORT"
+        ),
+    )
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
