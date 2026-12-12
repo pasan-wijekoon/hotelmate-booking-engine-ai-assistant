@@ -2,8 +2,8 @@
 
 import logging
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any, TypeVar
 
@@ -21,8 +21,14 @@ from backend.gateway.facts import (
     ReservationStatus,
     Summary,
 )
+from backend.gateway.mode_registry import (
+    NO_WRITE_MODES,
+    ModeRegistry,
+    WriteGrant,
+    component_chain,
+    write_grant,
+)
 from backend.gateway.registry import (
-    DEFAULT_CALLERS,
     WRITE_HELPERS,
     Caller,
     Helper,
@@ -43,6 +49,7 @@ _NOT_SENT = {
     RefusalReason.BLOCKED_ADDRESS,
     RefusalReason.RATE_LIMIT,
     RefusalReason.LEASE,
+    RefusalReason.MODE,
 }
 _MAX_TRACKED_MESSAGES = 1_000
 
@@ -100,6 +107,8 @@ class Permit:
     session_id: str
     arguments: dict[str, Any]  # filled by code; use these, not the caller's
     claim_key: str | None = None
+    caller_id: str = ""
+    approved: bool = False  # a recorded approval was verified
 
 
 class ActionGate:
@@ -107,23 +116,21 @@ class ActionGate:
         self,
         store: GateStore,
         *,
-        callers: Iterable[Caller] = DEFAULT_CALLERS,
+        registry: ModeRegistry | None = None,
         limits: SearchLimits | None = None,
         # Stays off until payment proof (O-54) and the PATCH test (O-56) exist.
         paid_write_enabled: bool = False,
         recorder: Callable[[Refusal], Awaitable[None]] | None = None,
     ):
         self.store = store
-        self.callers = {caller.caller_id: caller for caller in callers}
+        self.registry = registry or ModeRegistry()
         self.limits = limits or SearchLimits()
         self.paid_write_enabled = paid_write_enabled
         self.recorder = recorder
         self._budgets: OrderedDict[tuple[int, str, str], SearchBudget] = OrderedDict()
 
     def register(self, caller: Caller) -> None:
-        if caller.caller_id in self.callers:
-            raise ValueError(f"caller {caller.caller_id} is already registered")
-        self.callers[caller.caller_id] = caller
+        self.registry.register(caller)
 
     # -- entry points -----------------------------------------------------
 
@@ -136,10 +143,21 @@ class ActionGate:
             if helper is Helper.CHECK_STAY_CANDIDATE:
                 raise GateRefused(GateReason.BUDGET, "use authorize_search")
             if helper not in WRITE_HELPERS:
-                return Permit(helper, context.hotel_id, context.session_id, {})
-            if caller.mode in (Mode.LANGUAGE, Mode.HUMAN):
-                raise GateRefused(GateReason.MODE, f"{caller.mode} cannot write")
-            return await self._write(context, caller, helper, target or WriteTarget())
+                return Permit(
+                    helper,
+                    context.hotel_id,
+                    context.session_id,
+                    {},
+                    caller_id=caller_id,
+                )
+            # The whole chain counts: nesting cannot add write rights.
+            modes = {c.mode for c in component_chain() or (caller,)}
+            if blocked := sorted(modes & NO_WRITE_MODES):
+                raise GateRefused(GateReason.MODE, f"{blocked[0]} cannot write")
+            permit = await self._write(
+                context, Mode.GOVERNED in modes, helper, target or WriteTarget()
+            )
+            return replace(permit, caller_id=caller_id)
         except GateRefused as exc:
             await self._record(caller_id, helper, exc)
             raise
@@ -190,16 +208,29 @@ class ActionGate:
         call: Callable[[Permit], Awaitable[T]],
         target: WriteTarget | None = None,
     ) -> T:
-        """Authorize, then call. Frees the claim only if nothing was sent."""
+        """Authorize, then call as that component.
+
+        A write gets a grant the gateway checks. The claim is freed only if
+        nothing was sent.
+        """
         permit = await self.authorize(caller_id, helper, target)
+        grant = None
+        if helper in WRITE_HELPERS:
+            grant = WriteGrant(
+                caller_id, permit.hotel_id, permit.session_id, permit.approved
+            )
         try:
-            return await call(permit)
+            with self.registry.running(caller_id):
+                if grant is None:
+                    return await call(permit)
+                with write_grant(grant):
+                    return await call(permit)
         except GatewayRefused as exc:
-            if exc.reason in _NOT_SENT:
+            if exc.reason in _NOT_SENT and not (grant and grant.sent):
                 await self.release(permit)
             raise
         except GatewayUnavailable as exc:
-            if not exc.maybe_sent:
+            if not exc.maybe_sent and not (grant and grant.sent):
                 await self.release(permit)
             raise
 
@@ -220,9 +251,14 @@ class ActionGate:
         self, caller_id: str, helper: Helper
     ) -> tuple[SessionContext, Caller]:
         context = self._context()
-        caller = self.callers.get(caller_id)
+        caller = self.registry.get(caller_id)
         if caller is None:
             raise GateRefused(GateReason.NOT_ALLOWED, "unknown caller")
+        chain = component_chain()
+        if chain and chain[-1].caller_id != caller_id:
+            raise GateRefused(
+                GateReason.NOT_ALLOWED, "caller is not the running component"
+            )
         if helper not in caller.helpers:
             raise GateRefused(GateReason.NOT_ALLOWED, "helper not on allow-list")
         return context, caller
@@ -257,15 +293,18 @@ class ActionGate:
     async def _write(
         self,
         context: SessionContext,
-        caller: Caller,
+        governed: bool,
         helper: Helper,
         target: WriteTarget,
     ) -> Permit:
+        approved = False
         if helper is Helper.SEND_EMAIL:
-            key, arguments = await self._email(context, caller, target)
+            key, arguments = await self._email(context, governed, target)
+            approved = governed  # _email refuses a G write without approval
         else:
             facts = await self._order(context, target.order_reference)
             summary = self._approved(context, facts)
+            approved = True
             if helper is Helper.CREATE_RESERVATION:
                 key, arguments = self._reservation(facts, summary)
             elif helper is Helper.CREATE_PAYMENT_SESSION:
@@ -276,7 +315,8 @@ class ActionGate:
                 key, arguments = self._post_charge(facts, summary, target)
         if key is not None and not await self.store.claim(context.hotel_id, key):
             raise GateRefused(GateReason.DUPLICATE, "write already claimed")
-        return Permit(helper, context.hotel_id, context.session_id, arguments, key)
+        permit = Permit(helper, context.hotel_id, context.session_id, arguments, key)
+        return replace(permit, approved=approved)
 
     def _reservation(
         self, facts: OrderFacts, summary: Summary
@@ -372,13 +412,13 @@ class ActionGate:
         return f"charge:{facts.order_reference}:{upsell.package_id}", arguments
 
     async def _email(
-        self, context: SessionContext, caller: Caller, target: WriteTarget
+        self, context: SessionContext, governed: bool, target: WriteTarget
     ) -> tuple[str | None, dict[str, Any]]:
         kind = target.email_type
         if kind is None:
             raise GateRefused(GateReason.STATE, "email type is required")
         # A governed (G) component never writes without a recorded approval.
-        if caller.mode is Mode.GOVERNED:
+        if governed:
             self._approved(context, await self._order(context, target.order_reference))
         email = await self.store.email(context.hotel_id, context.session_id)
         key: str | None = None

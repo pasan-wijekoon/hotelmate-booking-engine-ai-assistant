@@ -14,6 +14,11 @@ from backend.gateway.errors import (
     GatewayUnavailable,
     RefusalReason,
 )
+from backend.gateway.mode_registry import (
+    ModeRegistry,
+    check_ai_call,
+    current_component,
+)
 from backend.gateway.outbound import (
     GatewayLimits,
     GatewayRequest,
@@ -23,7 +28,13 @@ from backend.gateway.outbound import (
     build_gateway,
 )
 from backend.gateway.policy import EgressPolicy
-from backend.gateway.registry import Caller, Helper, Mode, custom_assistant
+from backend.gateway.registry import (
+    Caller,
+    Helper,
+    Mode,
+    custom_assistant,
+    custom_helper,
+)
 
 __all__ = [
     "ActionGate",
@@ -39,6 +50,7 @@ __all__ = [
     "GatewayUnavailable",
     "Helper",
     "Mode",
+    "ModeRegistry",
     "OutboundGateway",
     "Permit",
     "Refusal",
@@ -46,5 +58,8 @@ __all__ = [
     "Scope",
     "WriteTarget",
     "build_gateway",
+    "check_ai_call",
+    "current_component",
     "custom_assistant",
+    "custom_helper",
 ]

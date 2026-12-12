@@ -1,11 +1,11 @@
-"""Outbound gateway: allow-list, SSRF block, limits, retries, context and traces."""
+"""Outbound gateway: allow-list, SSRF, mode registry, limits, retries and traces."""
 
 import asyncio
 import json as jsonlib
 import logging
 import time
 import zlib
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -24,7 +24,19 @@ from backend.gateway.client import create_http_client
 from backend.gateway.errors import GatewayRefused, GatewayUnavailable, RefusalReason
 from backend.gateway.identity import assert_identifiers, build_url, context_value
 from backend.gateway.limits import TokenBuckets
-from backend.gateway.policy import EgressPolicy, Origin, Resolver, system_resolver
+from backend.gateway.mode_registry import (
+    check_ai_call,
+    check_write,
+    current_component,
+    mark_write_sent,
+)
+from backend.gateway.policy import (
+    EgressPolicy,
+    Origin,
+    Resolver,
+    parse_origin,
+    system_resolver,
+)
 
 logger = logging.getLogger(__name__)
 tracer = trace.get_tracer(__name__)
@@ -93,6 +105,11 @@ class GatewayResponse:
         return jsonlib.loads(self.content)
 
 
+def _component_label() -> tuple[str, str]:
+    caller = current_component()
+    return (caller.caller_id, caller.mode.value) if caller else ("-", "-")
+
+
 def _decode(raw: bytes, encoding: str, limit: int) -> bytes:
     """Decompress with a hard output cap (decompression-bomb safe)."""
     encoding = encoding.strip().lower()
@@ -125,12 +142,15 @@ class OutboundGateway:
         transport: httpx.AsyncBaseTransport | None = None,
         proxy: str | None = None,
         lease_guard: LeaseGuard | None = None,
+        ai_origins: Iterable[str] = (),
     ):
         self.policy = policy
         self.limits = limits or GatewayLimits()
         self.rate_limiter = rate_limiter or TokenBuckets(20, 10.0)
         self.resolver = resolver
         self.lease_guard = lease_guard
+        # Calls to these origins are AI-service calls (mode registry, P-41).
+        self.ai_origins = frozenset(parse_origin(url) for url in ai_origins)
         self._transport = transport
         self._proxy = proxy or None
         # One client per host: connections pinned to an IP are never shared
@@ -216,8 +236,9 @@ class OutboundGateway:
             platform = get_optional_platform_context()
             active = session or platform
             logger.warning(
-                "outbound refused trace_id=%s reason=%s detail=%s",
+                "outbound refused trace_id=%s caller=%s mode=%s reason=%s detail=%s",
                 active.trace_id if active else "-",
+                *_component_label(),
                 exc.reason.value,
                 exc.detail,
             )
@@ -225,6 +246,9 @@ class OutboundGateway:
 
     async def _send(self, request: GatewayRequest) -> GatewayResponse:
         context, tenant, trace_id = self._contexts(request.scope)
+        # Every guest-turn call must be attributable to a component.
+        if context is not None and current_component() is None:
+            raise GatewayRefused(RefusalReason.MODE, "no registered component")
         method, url, headers, body = self._prepare(request, context)
         headers["x-trace-id"] = trace_id
         retryable = (
@@ -233,8 +257,16 @@ class OutboundGateway:
             else request.retry_safe
         )
         origin = self.policy.check_url(url)
+        # A read-only POST is marked retry_safe. An AI request is not a write.
+        is_write = (
+            method not in _SAFE_METHODS
+            and not (method == "POST" and request.retry_safe is True)
+            and origin not in self.ai_origins
+        )
+        if is_write:
+            check_write(context)
         started = time.monotonic()
-        state = {"attempts": 0, "sent": False, "status": 0}
+        state = {"attempts": 0, "sent": False, "status": 0, "write": is_write}
         outcome = "error"
         with tracer.start_as_current_span("gateway.send") as span:
             span.set_attribute("server.address", origin.host)
@@ -257,10 +289,11 @@ class OutboundGateway:
             finally:
                 # Host and template only: the query may hold guest data.
                 logger.info(
-                    "outbound trace_id=%s tenant=%s method=%s host=%s path=%s "
-                    "outcome=%s status=%s attempts=%s ms=%d",
+                    "outbound trace_id=%s tenant=%s caller=%s mode=%s method=%s "
+                    "host=%s path=%s outcome=%s status=%s attempts=%s ms=%d",
                     trace_id,
                     tenant,
+                    *_component_label(),
                     method,
                     origin.host,
                     urlsplit(request.url).path,
@@ -339,6 +372,8 @@ class OutboundGateway:
     ) -> tuple[int, httpx.Headers, bytes]:
         for _ in range(self.limits.max_redirects + 1):
             origin = self.policy.check_url(url)
+            if origin in self.ai_origins:
+                check_ai_call()  # every hop, so a redirect cannot get around it
             addresses = await self.policy.resolve(origin, self.resolver)
             if (
                 context is not None
@@ -431,7 +466,16 @@ class OutboundGateway:
             ),
         )
         state["sent"] = True
-        response = await client.send(outgoing, stream=True)
+        try:
+            response = await client.send(outgoing, stream=True)
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            raise  # nothing left the process
+        except BaseException:
+            if state["write"]:
+                mark_write_sent()
+            raise
+        if state["write"]:
+            mark_write_sent()
         try:
             limit = self.limits.max_response_bytes
             declared = response.headers.get("content-length", "")
@@ -458,12 +502,14 @@ class OutboundGateway:
 
 def build_gateway(settings: Any, **overrides: Any) -> OutboundGateway:
     """Create the process-wide gateway from application settings."""
-    allowed = list(settings.egress_allowed_origins)
+    ai_origins = list(getattr(settings, "ai_service_origins", ()))
+    allowed = [*settings.egress_allowed_origins, *ai_origins]
     if settings.pms_login_url:
         allowed.append(settings.pms_login_url)
     private: list[str] = []
     private = list(settings.egress_private_origins)
     options: dict[str, Any] = {
+        "ai_origins": ai_origins,
         "proxy": settings.egress_proxy_url or None,
         "rate_limiter": TokenBuckets(
             settings.egress_rate_capacity, settings.egress_rate_per_second

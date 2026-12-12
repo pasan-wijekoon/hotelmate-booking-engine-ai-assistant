@@ -11,6 +11,7 @@ class RefusalReason(StrEnum):
     RATE_LIMIT = "RATE_LIMIT"
     SIZE_LIMIT = "SIZE_LIMIT"
     LEASE = "LEASE"
+    MODE = "MODE"
 
 
 class GatewayError(Exception):
