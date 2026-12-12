@@ -156,6 +156,7 @@ class ControlSession(Document):
     user_id: str
     role: Literal["owner", "admin", "superadmin"]
     hotel_id: int | None = None
+    hotel_ids: list[int] = Field(default_factory=list)
     expires_at: datetime
     schema_version: int = 1
     created_at: datetime = Field(default_factory=utc_now)
