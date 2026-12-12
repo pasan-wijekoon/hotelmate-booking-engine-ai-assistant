@@ -307,7 +307,11 @@ class OutboundGateway:
                 if attempt == max_attempts:
                     raise GatewayUnavailable(
                         f"transport failure ({type(exc).__name__})",
-                        maybe_sent=bool(state["sent"]),
+                        # A failed connect means nothing left the process.
+                        maybe_sent=bool(state["sent"])
+                        and not isinstance(
+                            exc, (httpx.ConnectError, httpx.ConnectTimeout)
+                        ),
                     ) from exc
             else:
                 status, response_headers, _ = result
