@@ -23,6 +23,15 @@ The backend uses mock hotel and control login behavior only in development. Conf
 `PMS_SERVICE_URL`, `PMS_CREDENTIAL_ENCRYPTION_KEY`, and `CONTROL_PANEL_TOKEN_SECRET`
 for an integrated environment.
 
+### Outbound gateway
+
+All outbound HTTP goes through `backend.gateway`; importing an HTTP client anywhere
+else fails the test suite. The origin of `PMS_SERVICE_URL` is allowed automatically
+and other https origins go in `EGRESS_ALLOWED_ORIGINS`. Every URL must use https,
+except origins listed in `EGRESS_DEVELOPMENT_PRIVATE_ORIGINS` while
+`APPLICATION_ENVIRONMENT=development` (for example a local mock PMS). The backend
+refuses to start if another http origin is configured.
+
 ### Generate backend secrets
 
 Create both secrets locally with Python's `secrets` module. Run these commands from
