@@ -7,6 +7,7 @@ from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from pymongo import AsyncMongoClient
 
 from backend.api.router import api_router
+from backend.authentication import build_pms_authenticator
 from backend.core.config import get_settings
 from backend.core.logging import configure_logging
 from backend.data.models import (
@@ -82,6 +83,7 @@ async def lifespan(app: FastAPI):
         ],
     )
     app.state.gateway = build_gateway(settings)
+    app.state.pms_auth = build_pms_authenticator(app.state.gateway, settings)
     try:
         yield
     finally:
