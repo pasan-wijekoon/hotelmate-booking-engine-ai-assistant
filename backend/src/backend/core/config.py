@@ -59,6 +59,26 @@ class Settings(BaseSettings):
             "PMS_SERVICE_URL", "PMS_LOGIN_URL", "HOTELMATE_PMS_LOGIN_URL"
         ),
     )
+    # Extra https origins the outbound gateway may call. The origin of
+    # PMS_SERVICE_URL is always allowed.
+    egress_allowed_origins: list[str] = Field(
+        default_factory=list,
+        validation_alias=AliasChoices("EGRESS_ALLOWED_ORIGINS"),
+    )
+    # Development only: origins that may use http and private addresses.
+    egress_private_origins: list[str] = Field(
+        default_factory=list,
+        validation_alias=AliasChoices("EGRESS_DEVELOPMENT_PRIVATE_ORIGINS"),
+    )
+    egress_proxy_url: str = Field(
+        default="", validation_alias=AliasChoices("EGRESS_PROXY_URL")
+    )
+    egress_rate_capacity: int = Field(
+        default=20, ge=1, validation_alias=AliasChoices("EGRESS_RATE_CAPACITY")
+    )
+    egress_rate_per_second: float = Field(
+        default=10.0, gt=0, validation_alias=AliasChoices("EGRESS_RATE_PER_SECOND")
+    )
     server_host: str = Field(
         default="0.0.0.0",
         validation_alias=AliasChoices(
