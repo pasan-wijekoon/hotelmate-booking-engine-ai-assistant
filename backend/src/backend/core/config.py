@@ -64,6 +64,10 @@ class Settings(BaseSettings):
         default_factory=list,
         validation_alias=AliasChoices("EGRESS_DEVELOPMENT_PRIVATE_ORIGINS"),
     )
+    # AI-service origins: allow-listed, and only M and G components may call them.
+    ai_service_origins: list[str] = Field(
+        default_factory=list, validation_alias=AliasChoices("AI_SERVICE_ORIGINS")
+    )
     egress_proxy_url: str = Field(
         default="", validation_alias=AliasChoices("EGRESS_PROXY_URL")
     )
