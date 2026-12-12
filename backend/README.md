@@ -31,6 +31,21 @@ and other https origins go in `EGRESS_ALLOWED_ORIGINS`. Every URL must use https
 except origins listed in `EGRESS_DEVELOPMENT_PRIVATE_ORIGINS` (for example a local mock PMS). The backend
 refuses to start if another http origin is configured.
 
+### Mode registry
+
+Every component has a caller ID and a control mode (R rules, M language, G governed,
+H human), listed in `backend/gateway/registry.py`. Run each component inside its
+scope; a guest-turn gateway call outside one is refused.
+
+```python
+with registry.running("booking"):
+    await gate.run("booking", Helper.CREATE_RESERVATION, call, target)
+```
+
+Set `AI_SERVICE_ORIGINS` to the https origins of the AI service. They are
+allow-listed, and only M and G components may call them. An AI client that does not
+send through the gateway must call `check_ai_call()` before each request.
+
 ### Generate backend secrets
 
 Create both secrets locally with Python's `secrets` module. Run these commands from
