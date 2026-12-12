@@ -193,8 +193,6 @@ async def process_payment_return(
 
 
 # -- Helper 18: Set reservation status (Paid) --------------------------------
-
-
 async def set_reservation_paid(
     client: PmsHelperClient,
     caller_id: str,
@@ -235,6 +233,7 @@ async def set_reservation_paid(
     )
 
 
+
 # -- Helper 19: Post charge (upsell) -----------------------------------------
 
 
@@ -244,41 +243,36 @@ async def post_charge(
     *,
     order_reference: str,
     package_id: str,
-    conversion_rate: float = 1.0,
+    tran_date: str | None = None,
 ) -> HelperResult[dict[str, Any]]:
     """Helper 19: POST /api/reservation/post-charges via ActionGate (D-122, D-123, D-124)."""
     target = WriteTarget(order_reference=order_reference, package_id=package_id)
 
     async def _call(permit: Permit) -> HelperResult[dict[str, Any]]:
         args = permit.arguments
-        body = {
+        payload = {
             "reservationDetailId": args["reservationDetailId"],
             "reservationMasterId": args["reservationMasterId"],
             "nameId": args["nameId"],
             "hotelCode": args["hotelCode"],
             "accountId": args["accountId"],
             "amount": float(args["amount"]),
-            "tranDate": datetime.now(tz=UTC).isoformat(),
             "currencyCode": args["currency"],
-            "conversionRate": conversion_rate,
+            "conversionRate": 1,
             "remarks": args["remarks"],
             "tranTypeId": 1,
-            "isTaxApplied": False,
-            "ssclTaxAmount": 0,
-            "vatTaxAmount": 0,
-            "serviceChargeAmount": 0,
-            "tdlTaxAmount": 0,
-            "ssclTaxId": 0,
-            "vatTaxId": 0,
-            "serviceChargeId": 0,
-            "tdlTaxId": 0,
+            "tranDate": tran_date or datetime.now(tz=UTC).isoformat(),
+            "tax1": 0,
+            "tax2": 0,
+            "tax3": 0,
+            "tax4": 0,
             "createdBy": "IBE",
         }
         resp = await client.send(
             Helper.POST_CHARGE,
             "POST",
             "/api/reservation/post-charges",
-            json_body=body,
+            json_body=payload,
         )
         data = resp.json() if resp.content else {"posted": True}
         return HelperResult(

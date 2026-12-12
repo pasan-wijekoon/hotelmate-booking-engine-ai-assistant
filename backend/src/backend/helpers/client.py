@@ -1,5 +1,6 @@
 """Shared PMS helper execution client with auth, 401 retry, overrides, and caches."""
 
+import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
@@ -20,7 +21,11 @@ from backend.gateway import (
 )
 from backend.helpers.cache import CountryCache, SessionStaticCache, StatusCodeRegistry
 from backend.helpers.models import HelperError
-from backend.helpers.overrides import NoOpOverrideResolver, PmsOverrideResolver
+from backend.helpers.overrides import (
+    NoOpOverrideResolver,
+    PmsOverrideResolver,
+    render_template,
+)
 
 RagSearchFn = Callable[[int, str, str], Awaitable[list[dict[str, Any]]]]
 
@@ -106,17 +111,33 @@ class PmsHelperClient:
 
         if context is not None:
             override = await self.overrides.resolve(context.hotel_id, helper)
-            if override is not None:
+            if override is not None and override.enabled:
+                variables: dict[str, Any] = {
+                    "hotelId": context.hotel_id,
+                    "hotel_id": context.hotel_id,
+                    "hotelGuid": context.hotel_guid,
+                    "hotel_guid": context.hotel_guid,
+                    "sessionId": context.session_id,
+                    "session_id": context.session_id,
+                    "hotelCode": context.hotel_code,
+                    **dict(path_params or {}),
+                }
                 if override.method:
                     final_method = override.method.upper()
                 if override.path:
                     final_path = override.path
-                for k, v in override.query_template.items():
-                    final_params.setdefault(k, v)
-                if override.body_template is not None and isinstance(final_body, Mapping):
-                    merged = dict(override.body_template)
-                    merged.update(final_body)
-                    final_body = merged
+                if override.query_template:
+                    rendered_query = render_template(override.query_template, variables)
+                    for k, v in rendered_query.items():
+                        final_params.setdefault(k, v)
+                if override.body_template is not None:
+                    rendered_body = render_template(override.body_template, variables)
+                    if isinstance(final_body, Mapping):
+                        merged = dict(rendered_body)
+                        merged.update(final_body)
+                        final_body = merged
+                    elif final_body is None:
+                        final_body = dict(rendered_body)
 
         request = GatewayRequest(
             method=final_method,
@@ -143,14 +164,22 @@ class PmsHelperClient:
             )
         return response
 
-    async def prefetch_static(self, caller_id: str) -> None:
-        """Prefetch hotel profile, room types/images, and meal plans for the session (D-44)."""
+    async def prefetch_static(self, caller_id: str) -> dict[str, Any]:
+        """Prefetch hotel profile, room types/images, and meal plans/countries in parallel (D-32, D-44)."""
         from backend.helpers.read_helpers import (
             get_hotel_profile,
             get_meal_plans_and_countries,
             get_room_types_and_images,
         )
 
-        await get_hotel_profile(self, caller_id)
-        await get_room_types_and_images(self, caller_id)
-        await get_meal_plans_and_countries(self, caller_id)
+        profile_res, rt_res, mp_res = await asyncio.gather(
+            get_hotel_profile(self, caller_id),
+            get_room_types_and_images(self, caller_id),
+            get_meal_plans_and_countries(self, caller_id),
+        )
+        return {
+            "profile": profile_res.data,
+            "room_types": rt_res.data,
+            "meal_plans": mp_res.data.get("meal_plans", ()),
+            "countries": mp_res.data.get("countries", ()),
+        }
