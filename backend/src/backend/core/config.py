@@ -53,6 +53,18 @@ class Settings(BaseSettings):
             "PMS_SERVICE_URL", "PMS_LOGIN_URL", "HOTELMATE_PMS_LOGIN_URL"
         ),
     )
+    pms_auth_username: str = Field(
+        default="",
+        validation_alias=AliasChoices(
+            "PMS_AUTH_USERNAME", "PMS_USERNAME", "HOTELMATE_PMS_USERNAME"
+        ),
+    )
+    pms_auth_password: SecretStr = Field(
+        default=SecretStr(""),
+        validation_alias=AliasChoices(
+            "PMS_AUTH_PASSWORD", "PMS_PASSWORD", "HOTELMATE_PMS_PASSWORD"
+        ),
+    )
     # Extra https origins the outbound gateway may call. The origin of
     # PMS_SERVICE_URL is always allowed.
     egress_allowed_origins: list[str] = Field(
@@ -89,6 +101,14 @@ class Settings(BaseSettings):
             "BACKEND_SERVER_PORT", "SERVER_PORT", "HOTELMATE_SERVER_PORT"
         ),
     )
+
+    @property
+    def pms_base_url(self) -> str:
+        base = self.pms_login_url.rstrip("/")
+        for suffix in ("/api/auth/login", "/auth/login", "/api"):
+            if base.endswith(suffix):
+                return base[: -len(suffix)]
+        return base
 
 
 @lru_cache
