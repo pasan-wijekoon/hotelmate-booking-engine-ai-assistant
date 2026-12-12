@@ -10,6 +10,9 @@ class SessionContext:
     hotel_id: int
     session_id: str
     trace_id: str
+    # PMS identifiers of the same hotel, used by the outbound gateway.
+    hotel_guid: str | None = None
+    hotel_code: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,12 +61,25 @@ def get_optional_session_context() -> SessionContext | None:
     return _session_context.get()
 
 
+def get_optional_platform_context() -> PlatformContext | None:
+    return _platform_context.get()
+
+
 @contextmanager
 def session_context(
-    hotel_id: int, session_id: str, trace_id: str | None = None
+    hotel_id: int,
+    session_id: str,
+    trace_id: str | None = None,
+    *,
+    hotel_guid: str | None = None,
+    hotel_code: str | None = None,
 ) -> Iterator[SessionContext]:
     context = SessionContext(
-        normalize_hotel_id(hotel_id), session_id, trace_id or new_trace_id()
+        normalize_hotel_id(hotel_id),
+        session_id,
+        trace_id or new_trace_id(),
+        hotel_guid,
+        hotel_code,
     )
     token: Token[SessionContext | None] = _session_context.set(context)
     try:

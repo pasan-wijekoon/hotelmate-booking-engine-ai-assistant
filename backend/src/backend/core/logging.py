@@ -26,3 +26,6 @@ def configure_logging() -> None:
         handlers=[handler],
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
+    # These log full request URLs; the gateway writes its own masked line.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
