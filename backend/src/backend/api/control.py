@@ -11,9 +11,16 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 from backend.core.config import get_settings
-from backend.core.context import normalize_hotel_id
+from backend.core.context import normalize_hotel_id, platform_context
 from backend.data.models import ControlSession
 from backend.data.rate_limit import RateLimitService
+from backend.gateway import (
+    GatewayError,
+    GatewayRequest,
+    GatewayResponse,
+    OutboundGateway,
+    Scope,
+)
 
 router = APIRouter(prefix="/control", tags=["control"])
 logger = logging.getLogger(__name__)
@@ -164,27 +171,38 @@ def _pms_hotels_endpoint(service_url: str) -> str:
     return f"{login_endpoint.removesuffix('/auth/login')}/hotel/logged-user-hotels"
 
 
+async def _call_pms(
+    gateway: OutboundGateway, request: GatewayRequest, failure: str
+) -> GatewayResponse:
+    """Control-panel PMS calls have no chat session, so use platform scope."""
+    try:
+        with platform_context("control-auth"):
+            return await gateway.send(request)
+    except GatewayError as exc:
+        logger.warning("PMS call failed: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY, detail=failure
+        ) from exc
+
+
 async def _fetch_accessible_hotels(
-    service_url: str, pms_token: str
+    gateway: OutboundGateway, service_url: str, pms_token: str
 ) -> dict[int, str | None]:
     """Return every hotel the PMS user can access, as {hotel_id: name}.
 
     The PMS access token does not include hotels; they come from
     GET /api/hotel/logged-user-hotels (HotelMasterDto.hotelID).
     """
-    import httpx
-
-    try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
-            response = await client.get(
-                _pms_hotels_endpoint(service_url),
-                headers={"Authorization": f"Bearer {pms_token}"},
-            )
-    except httpx.HTTPError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="unable to load PMS hotels",
-        ) from exc
+    response = await _call_pms(
+        gateway,
+        GatewayRequest(
+            "GET",
+            _pms_hotels_endpoint(service_url),
+            headers={"Authorization": f"Bearer {pms_token}"},
+            scope=Scope.PLATFORM,
+        ),
+        "unable to load PMS hotels",
+    )
     if response.status_code in (401, 403):
         return {}
     if response.status_code >= 400:
@@ -245,13 +263,17 @@ async def login(payload: LoginRequest, request: Request) -> LoginResponse:
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="PMS login is not configured",
             )
-        import httpx
-
-        async with httpx.AsyncClient(timeout=8.0) as client:
-            response = await client.post(
+        gateway: OutboundGateway = request.app.state.gateway
+        response = await _call_pms(
+            gateway,
+            GatewayRequest(
+                "POST",
                 _pms_login_endpoint(settings.pms_login_url),
                 json={"userName": payload.username, "password": payload.password},
-            )
+                scope=Scope.PLATFORM,
+            ),
+            "unable to reach PMS login",
+        )
         if response.status_code >= 400:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -314,7 +336,9 @@ async def login(payload: LoginRequest, request: Request) -> LoginResponse:
             hotel_ids = _hotel_ids_from_claims(claims)
             if not hotel_ids:
                 hotel_ids = list(
-                    await _fetch_accessible_hotels(settings.pms_login_url, pms_token)
+                    await _fetch_accessible_hotels(
+                        gateway, settings.pms_login_url, pms_token
+                    )
                 )
             if not hotel_ids:
                 raise HTTPException(

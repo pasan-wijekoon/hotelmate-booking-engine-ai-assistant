@@ -39,6 +39,7 @@ from backend.data.models import (
     SessionLease,
     Transcript,
 )
+from backend.gateway import build_gateway
 
 
 @asynccontextmanager
@@ -80,8 +81,12 @@ async def lifespan(app: FastAPI):
             LeaderLease,
         ],
     )
-    yield
-    client.close()
+    app.state.gateway = build_gateway(settings)
+    try:
+        yield
+    finally:
+        await app.state.gateway.aclose()
+        await client.close()
 
 
 def create_app() -> FastAPI:
