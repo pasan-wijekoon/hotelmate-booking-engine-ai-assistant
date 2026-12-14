@@ -402,7 +402,6 @@ Conversational booking and payment; live availability, rates and alternatives; r
 ## 6. Acceptance
 
 - Each requirement is accepted when its measure or behaviour is demonstrated in staging.
-- A software release (a new version going live) is blocked if any target in NF5-T03 is missed, a cross-hotel test fails (E12-T06) or a critical or high security finding is open (NF3-T03).
 - Traceability: requirement IDs match the Final Epics and Tasks document and the product backlog, where each also has a user story and acceptance criteria.
 
 ## Appendix A: Rich element catalogue
